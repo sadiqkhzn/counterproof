@@ -1,4 +1,5 @@
-import { normalizeCountry, normalizeCryptoAddress, normalizeIdentifier } from '../normalize.ts';
+import { countryFromIso, countryFromName } from '../country.ts';
+import { normalizeCryptoAddress, normalizeIdentifier } from '../normalize.ts';
 import type { Identifier, IdentifierType, ListEntry, NameStrength } from '../types.ts';
 
 const MONTHS: Record<string, string> = {
@@ -87,9 +88,15 @@ export class EntryBuilder {
     this.years.add(Number(date.slice(0, 4)));
   }
 
+  // Stored as ISO 3166 codes; values that name no country ("unknown", "none identified") are dropped, not compared.
   addNationality(raw: string): void {
-    const value = normalizeCountry(raw);
-    if (value) this.nationalities.add(value);
+    const code = countryFromName(raw);
+    if (code) this.nationalities.add(code);
+  }
+
+  addNationalityCode(raw: string): void {
+    const code = countryFromIso(raw);
+    if (code) this.nationalities.add(code);
   }
 
   addProgramme(raw: string): void {

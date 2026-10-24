@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foldAscii, nameTokens, normalizeCountry, skeleton } from '../src/normalize.ts';
+import { foldAscii, nameTokens, skeleton } from '../src/normalize.ts';
 import { jaroWinkler } from '../src/similarity.ts';
 import { detectInput } from '../src/detect.ts';
 
@@ -23,15 +23,8 @@ test('drops legal suffixes and stopwords for entities only', () => {
 
 test('treats JavaScript property names as ordinary words', () => {
   assert.deepEqual(nameTokens('Constructor Prototype Holdings', 'entity'), ['constructor', 'prototype', 'holdings']);
-  assert.equal(normalizeCountry('constructor'), 'constructor');
 });
 
-test('normalises country spellings across lists', () => {
-  assert.equal(normalizeCountry('Iran (Islamic Republic of)'), 'iran');
-  assert.equal(normalizeCountry('Congo (Democratic Republic)'), 'democratic republic of the congo');
-  assert.equal(normalizeCountry('Russian Federation'), 'russia');
-  assert.equal(normalizeCountry('Türkiye'), 'turkey');
-});
 
 test('builds consonant skeletons that survive vowel spelling differences', () => {
   assert.equal(skeleton('katanga'), skeleton('kattanga'));

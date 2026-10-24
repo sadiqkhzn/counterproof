@@ -14,10 +14,10 @@ const code = (raw: Record<string, unknown>) => {
 };
 
 test('parses a full request and trims values', () => {
-  assert.deepEqual(parseScreenRequest({ q: '  Germain Katanga ', type: 'individual', dob: '1978-04-28', nationality: ' Congo ' }, NOW), {
+  assert.deepEqual(parseScreenRequest({ q: '  Germain Katanga ', type: 'individual', dob: '1978-04-28', nationality: ' Democratic Republic of the Congo ' }, NOW), {
     input: 'Germain Katanga',
     subjectType: 'individual',
-    nationality: 'Congo',
+    nationality: 'CD',
     birthDate: '1978-04-28',
     birthYear: null,
   });
@@ -46,4 +46,6 @@ test('rejects bad input with a specific code', () => {
   assert.equal(code({ q: 'x', dob: '2031' }), 'INVALID_DOB');
   assert.equal(code({ q: 'x', dob: '1850-01-01' }), 'INVALID_DOB');
   assert.equal(code({ q: 'x', nationality: '<script>' }), 'INVALID_NATIONALITY');
+  assert.equal(code({ q: 'x', nationality: 'Atlantis' }), 'INVALID_NATIONALITY');
+  assert.equal(code({ q: 'x', nationality: 'EU' }), 'INVALID_NATIONALITY');
 });

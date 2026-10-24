@@ -37,7 +37,7 @@ test('UN: names, aliases, exact date of birth, nationality, publication time', (
   const katanga = entries.find((e) => e.subjectType === 'individual')!;
   assert.equal(katanga.names[0]?.value, 'GERMAIN KATANGA');
   assert.deepEqual(katanga.birthDates, ['1978-04-28']);
-  assert.deepEqual(katanga.nationalities, ['democratic republic of the congo']);
+  assert.deepEqual(katanga.nationalities, ['CD']);
   assert.equal(entries.filter((e) => e.subjectType === 'entity').length, 1);
 });
 

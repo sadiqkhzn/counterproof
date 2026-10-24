@@ -1,6 +1,7 @@
 import { detectInput } from './detect.ts';
 import type { ScreeningIndex, IndexedName } from './index.ts';
-import { nameTokens, normalizeCountry } from './normalize.ts';
+import { countryName, resolveCountry } from './country.ts';
+import { nameTokens } from './normalize.ts';
 import { jaroWinkler } from './similarity.ts';
 import { REGIMES, type IdentifierType, type ListEntry, type Regime, type SubjectType } from './types.ts';
 
@@ -125,15 +126,15 @@ function scoreName(match: IndexedName, nameScore: number, query: Query): Candida
     }
   }
 
-  if (query.nationality && entry.nationalities.length > 0) {
-    const nationality = normalizeCountry(query.nationality);
+  const nationality = query.nationality ? resolveCountry(query.nationality) : null;
+  if (nationality && entry.nationalities.length > 0) {
     if (entry.nationalities.includes(nationality)) {
       score += 0.03;
       corroborated = true;
-      reasons.push(`nationality ${nationality} matches`);
+      reasons.push(`nationality ${countryName(nationality)} matches`);
     } else {
       score -= 0.1;
-      reasons.push(`nationality differs: listed ${entry.nationalities.join(', ')}`);
+      reasons.push(`nationality differs: listed ${entry.nationalities.map(countryName).join(', ')}`);
     }
   }
 

@@ -1,3 +1,4 @@
+import { resolveCountry } from './country.ts';
 import type { Query } from './match.ts';
 import type { SubjectType } from './types.ts';
 
@@ -50,9 +51,10 @@ export function parseScreenRequest(raw: Record<string, unknown>, now: Date = new
     throw new InputError('INVALID_TYPE', `type must be one of ${SUBJECT_TYPES.join(', ')}`);
   }
 
-  const nationality = optionalString(raw, 'nationality');
-  if (nationality && (nationality.length > MAX_NATIONALITY_LENGTH || !/^[\p{L}\s().,'-]+$/u.test(nationality))) {
-    throw new InputError('INVALID_NATIONALITY', 'nationality must be a country name, e.g. Iraq or Russian Federation');
+  const nationalityInput = optionalString(raw, 'nationality');
+  const nationality = nationalityInput && nationalityInput.length <= MAX_NATIONALITY_LENGTH ? resolveCountry(nationalityInput) : null;
+  if (nationalityInput && !nationality) {
+    throw new InputError('INVALID_NATIONALITY', 'nationality must be a country name or ISO code, e.g. Iraq, Russian Federation or IQ');
   }
 
   const dob = optionalString(raw, 'dob');

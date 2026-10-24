@@ -109,39 +109,6 @@ export function skeleton(token: string): string {
   return consonants.length >= 2 ? consonants : token;
 }
 
-const COUNTRY_ALIAS_TABLE: Record<string, string> = {
-  'russian federation': 'russia',
-  'iran islamic republic of': 'iran',
-  'islamic republic of iran': 'iran',
-  'korea democratic peoples republic of': 'north korea',
-  'democratic peoples republic of korea': 'north korea',
-  dprk: 'north korea',
-  'syrian arab republic': 'syria',
-  'united states of america': 'united states',
-  usa: 'united states',
-  'united kingdom of great britain and northern ireland': 'united kingdom',
-  uk: 'united kingdom',
-  'venezuela bolivarian republic of': 'venezuela',
-  'bolivarian republic of venezuela': 'venezuela',
-  'turkiye': 'turkey',
-  'republic of turkiye': 'turkey',
-  'viet nam': 'vietnam',
-  'lao peoples democratic republic': 'laos',
-  'congo democratic republic of the': 'democratic republic of the congo',
-  'congo democratic republic': 'democratic republic of the congo',
-  'drc': 'democratic republic of the congo',
-  'korea north': 'north korea',
-  'korea south': 'south korea',
-  'republic of korea': 'south korea',
-};
-
-const COUNTRY_ALIASES = new Map(Object.entries(COUNTRY_ALIAS_TABLE));
-
-export function normalizeCountry(raw: string): string {
-  const cleaned = foldAscii(raw).toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return COUNTRY_ALIASES.get(cleaned) ?? cleaned;
-}
-
 export function normalizeIdentifier(value: string): string {
   return value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 }
