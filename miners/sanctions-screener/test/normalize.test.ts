@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { foldAscii, nameTokens, skeleton } from '../src/normalize.ts';
 import { jaroWinkler, withinOneEdit } from '../src/similarity.ts';
-import { detectInput } from '../src/detect.ts';
+import { detectInput, isValidLei } from '../src/detect.ts';
 
 test('folds diacritics and special letters', () => {
   assert.equal(foldAscii('Müller Ørsted Łódź Straße'), 'Muller Orsted Lodz Strasse');
@@ -56,4 +56,11 @@ test('recognises one insertion, deletion, substitution or adjacent swap', () => 
   assert.equal(withinOneEdit('shell', 'shellest'), false);
   assert.equal(withinOneEdit('infosys', 'inforos'), false);
   assert.equal(withinOneEdit('abc', 'cba'), false);
+});
+
+test('detects an LEI only when its check digits are valid', () => {
+  assert.deepEqual(detectInput('253400V1H6ART1UQ0N98'), { kind: 'identifier', type: 'LEI', value: '253400V1H6ART1UQ0N98', label: 'LEI' });
+  assert.deepEqual(detectInput('lei 549300we6taf5eewqs81'), { kind: 'identifier', type: 'LEI', value: '549300WE6TAF5EEWQS81', label: 'LEI' });
+  assert.equal(detectInput('253400V1H6ART1UQ0N99').kind, 'name', 'one digit off fails the checksum');
+  assert.equal(isValidLei('7LTWFZYICNSX8D621K86'), true);
 });

@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/sync';
 import type { ListEntry, NameStrength, SubjectType } from '../types.ts';
-import { clean, EntryBuilder, identifier } from './common.ts';
+import { clean, EntryBuilder, identifier, leisInText } from './common.ts';
 
 type Row = Record<string, string>;
 
@@ -70,6 +70,7 @@ export function loadUk(csv: string): { entries: ListEntry[]; publishedAt: string
     if (imo) builder.addIdentifier(identifier('IMO', imo));
     const registration = clean(row['Business registration number (s)']);
     if (registration) builder.addIdentifier(identifier('REGISTRATION', registration));
+    for (const lei of leisInText(registration)) builder.addIdentifier(identifier('LEI', lei));
     const passport = clean(row['Passport number']);
     if (passport) builder.addIdentifier(identifier('PASSPORT', passport));
     const nationalId = clean(row['National Identifier number']);

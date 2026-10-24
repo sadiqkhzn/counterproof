@@ -1,4 +1,5 @@
 import { countryFromIso, countryFromName } from '../country.ts';
+import { isValidLei } from '../detect.ts';
 import { normalizeCryptoAddress, normalizeIdentifier } from '../normalize.ts';
 import type { Identifier, IdentifierType, ListEntry, NameStrength } from '../types.ts';
 
@@ -43,6 +44,12 @@ export function exactDatesInText(text: string): string[] {
   }
   for (const match of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) dates.add(match[0]);
   return [...dates];
+}
+
+// LEIs appear inside free-text ID fields ("984500SAI1E9CB88DC54 (other-Other identification number) (LEI)");
+// the check digits make a chance 20-character match practically impossible.
+export function leisInText(text: string): string[] {
+  return [...text.matchAll(/\b[A-Z0-9]{18}\d{2}\b/g)].map((m) => m[0]).filter(isValidLei);
 }
 
 export function identifier(type: IdentifierType, raw: string, label?: string): Identifier | null {

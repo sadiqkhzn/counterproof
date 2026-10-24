@@ -27,6 +27,7 @@ function applyRemarks(builder: EntryBuilder, remarks: string): void {
   for (const m of remarks.matchAll(/Registration (?:ID|Number) ([A-Za-z0-9][A-Za-z0-9 -]*?)(?=\s*(?:\(|;|$))/g)) {
     builder.addIdentifier(identifier('REGISTRATION', m[1]!));
   }
+  for (const m of remarks.matchAll(/Legal Entity Number ([A-Z0-9]{20})\b/g)) builder.addIdentifier(identifier('LEI', m[1]!));
   for (const m of remarks.matchAll(/Passport ([A-Za-z0-9]+)/g)) builder.addIdentifier(identifier('PASSPORT', m[1]!));
   for (const m of remarks.matchAll(/National ID No\. ([A-Za-z0-9]+)/g)) builder.addIdentifier(identifier('NATIONAL_ID', m[1]!));
 }

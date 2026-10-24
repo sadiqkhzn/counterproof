@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/sync';
 import type { IdentifierType, ListEntry } from '../types.ts';
-import { clean, EntryBuilder, identifier } from './common.ts';
+import { clean, EntryBuilder, identifier, leisInText } from './common.ts';
 
 type Row = Record<string, string>;
 
@@ -55,6 +55,7 @@ export function loadEu(csv: string): { entries: ListEntry[]; publishedAt: string
     const idType = ID_TYPES.get(clean(row.Identification_TypeCode));
     const idNumber = clean(row.Identification_Number);
     if (idType && idNumber) builder.addIdentifier(identifier(idType, idNumber));
+    for (const lei of leisInText(idNumber)) builder.addIdentifier(identifier('LEI', lei));
   }
 
   return { entries: [...builders.values()].map((b) => b.build()), publishedAt };

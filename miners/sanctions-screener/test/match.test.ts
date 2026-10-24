@@ -96,3 +96,12 @@ test('a single typo in a long name part still matches', () => {
   assert.equal(screen(idx, { input: 'Budaphoe', subjectType: 'entity' }).candidates[0]?.matched_name, 'ZAO BUDAPHONE LTD');
   assert.equal(screen(idx, { input: 'Intller LLC', subjectType: 'entity' }).candidates[0]?.matched_name, 'INTELLER LLC');
 });
+
+test('an LEI published by OFAC blocks on the US list', () => {
+  const r = screen(index, { input: '253400V1H6ART1UQ0N98' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.input.detected_as, 'LEI');
+  assert.equal(r.candidates[0]!.matched_name, 'VTB BANK PUBLIC JOINT STOCK COMPANY');
+  assert.equal(r.candidates[0]!.matched_on, 'LEI');
+  assert.deepEqual(r.regimes, { US: 'match', UN: 'clear', EU: 'clear', UK: 'clear' });
+});

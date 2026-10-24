@@ -6,7 +6,7 @@ export type SubjectType = 'individual' | 'entity' | 'vessel' | 'aircraft';
 
 export type NameStrength = 'primary' | 'strong' | 'weak';
 
-export type IdentifierType = 'IMO' | 'CRYPTO' | 'PASSPORT' | 'NATIONAL_ID' | 'REGISTRATION';
+export type IdentifierType = 'IMO' | 'CRYPTO' | 'LEI' | 'PASSPORT' | 'NATIONAL_ID' | 'REGISTRATION';
 
 export type Identifier = { type: IdentifierType; value: string; label?: string };
 
