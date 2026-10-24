@@ -1,0 +1,242 @@
+import { detectInput } from './detect.ts';
+import type { ScreeningIndex, IndexedName } from './index.ts';
+import { nameTokens, normalizeCountry } from './normalize.ts';
+import { jaroWinkler } from './similarity.ts';
+import { REGIMES, type IdentifierType, type ListEntry, type Regime, type SubjectType } from './types.ts';
+
+export type Query = {
+  input: string;
+  subjectType?: SubjectType | null;
+  birthDate?: string | null;
+  birthYear?: number | null;
+  nationality?: string | null;
+};
+
+export type Label = 'CLEAR' | 'REVIEW' | 'BLOCK';
+
+export type Candidate = {
+  key: string;
+  regime: Regime;
+  source_id: string;
+  subject_type: SubjectType;
+  matched_name: string | null;
+  matched_on: 'primary_name' | 'alias' | 'weak_alias' | IdentifierType;
+  score: number;
+  name_score: number | null;
+  verdict: Label;
+  reasons: string[];
+  programmes: string[];
+  listed_on: string | null;
+  notice: string | null;
+};
+
+export type ScreeningResult = {
+  input: { value: string; detected_as: string };
+  label: Label;
+  confidence: number;
+  summary: string;
+  regimes: Record<Regime, 'match' | 'possible' | 'clear'>;
+  candidates: Candidate[];
+  near_misses: Candidate[];
+};
+
+export const THRESHOLDS = {
+  tokenSimilarity: 0.85,
+  review: 0.85,
+  block: 0.97,
+  nearMiss: 0.7,
+  weakAliasFactor: 0.9,
+} as const;
+
+const MAX_CANDIDATES = 10;
+const MAX_NEAR_MISSES = 5;
+
+function bestSimilarity(token: string, others: string[]): number {
+  let best = 0;
+  for (const other of others) {
+    const s = token === other ? 1 : jaroWinkler(token, other);
+    if (s > best) best = s;
+    if (best === 1) break;
+  }
+  return best >= THRESHOLDS.tokenSimilarity ? best : 0;
+}
+
+export function nameSimilarity(query: string[], candidate: string[], idf: (t: string) => number): number {
+  if (query.length === 0 || candidate.length === 0) return 0;
+  const coverage = (from: string[], to: string[]) => {
+    let weighted = 0;
+    let total = 0;
+    for (const token of from) {
+      const w = idf(token);
+      weighted += w * bestSimilarity(token, to);
+      total += w;
+    }
+    return total === 0 ? 0 : weighted / total;
+  };
+  return 0.65 * coverage(query, candidate) + 0.35 * coverage(candidate, query);
+}
+
+function round(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function typesCompatible(query: SubjectType, listed: SubjectType): boolean {
+  if (query === listed) return true;
+  return query === 'entity' && (listed === 'vessel' || listed === 'aircraft');
+}
+
+function baseCandidate(entry: ListEntry): Omit<Candidate, 'matched_name' | 'matched_on' | 'score' | 'name_score' | 'verdict' | 'reasons'> {
+  return {
+    key: entry.key,
+    regime: entry.regime,
+    source_id: entry.sourceId,
+    subject_type: entry.subjectType,
+    programmes: entry.programmes,
+    listed_on: entry.listedOn,
+    notice: entry.notice,
+  };
+}
+
+function scoreName(match: IndexedName, nameScore: number, query: Query): Candidate {
+  const entry = match.entry;
+  const reasons: string[] = [`name ${Math.round(nameScore * 100)}% similar to listed ${match.strength === 'primary' ? 'name' : `${match.strength} alias`} "${match.name}"`];
+  let score = match.strength === 'weak' ? nameScore * THRESHOLDS.weakAliasFactor : nameScore;
+  if (match.strength === 'weak') reasons.push('weak alias: down-weighted, cannot block on its own');
+  let corroborated = false;
+
+  if (query.subjectType && !typesCompatible(query.subjectType, entry.subjectType)) {
+    score -= 0.2;
+    reasons.push(`listed as ${entry.subjectType}, you searched for ${query.subjectType}`);
+  }
+
+  const queryYear = query.birthYear ?? (query.birthDate ? Number(query.birthDate.slice(0, 4)) : null);
+  if (queryYear && entry.birthYears.length > 0) {
+    if (query.birthDate && entry.birthDates.includes(query.birthDate)) {
+      score += 0.05;
+      corroborated = true;
+      reasons.push(`date of birth ${query.birthDate} matches`);
+    } else if (entry.birthYears.some((y) => Math.abs(y - queryYear) <= 1)) {
+      score += 0.03;
+      corroborated = true;
+      reasons.push(`birth year ${queryYear} consistent with listed ${entry.birthYears.join('/')}`);
+    } else {
+      score -= 0.25;
+      reasons.push(`birth year differs: you gave ${queryYear}, listed ${entry.birthYears.join('/')}`);
+    }
+  }
+
+  if (query.nationality && entry.nationalities.length > 0) {
+    const nationality = normalizeCountry(query.nationality);
+    if (entry.nationalities.includes(nationality)) {
+      score += 0.03;
+      corroborated = true;
+      reasons.push(`nationality ${nationality} matches`);
+    } else {
+      score -= 0.1;
+      reasons.push(`nationality differs: listed ${entry.nationalities.join(', ')}`);
+    }
+  }
+
+  score = Math.max(0, Math.min(1, score));
+  const nonPerson = entry.subjectType !== 'individual';
+  const canBlock =
+    match.strength !== 'weak' && score >= THRESHOLDS.block && nameScore >= THRESHOLDS.block && (corroborated || nonPerson);
+  if (score >= THRESHOLDS.block && !canBlock && entry.subjectType === 'individual') {
+    reasons.push('strong name match but no date of birth or nationality to confirm: review, do not block');
+  }
+  const verdict: Label = canBlock ? 'BLOCK' : score >= THRESHOLDS.review ? 'REVIEW' : 'CLEAR';
+
+  return {
+    ...baseCandidate(entry),
+    matched_name: match.name,
+    matched_on: match.strength === 'primary' ? 'primary_name' : match.strength === 'weak' ? 'weak_alias' : 'alias',
+    score: round(score),
+    name_score: round(nameScore),
+    verdict,
+    reasons,
+  };
+}
+
+function screenIdentifier(index: ScreeningIndex, type: IdentifierType, value: string, label: string): Candidate[] {
+  return index.byId(type, value).map((entry) => ({
+    ...baseCandidate(entry),
+    matched_name: entry.names[0]?.value ?? null,
+    matched_on: type,
+    score: 1,
+    name_score: null,
+    verdict: 'BLOCK' as const,
+    reasons: [`${label} ${value} appears verbatim on the ${entry.regime} list`],
+  }));
+}
+
+function screenName(index: ScreeningIndex, query: Query, value: string): { hits: Candidate[]; nearMisses: Candidate[] } {
+  const tokens = nameTokens(value, query.subjectType ?? null);
+  if (tokens.length === 0) return { hits: [], nearMisses: [] };
+  const idf = (t: string) => index.idf(t);
+
+  const bestPerEntry = new Map<string, { match: IndexedName; nameScore: number }>();
+  for (const position of index.candidates(tokens)) {
+    const match = index.names[position]!;
+    const nameScore = nameSimilarity(tokens, match.tokens, idf);
+    if (nameScore < THRESHOLDS.nearMiss) continue;
+    const current = bestPerEntry.get(match.entry.key);
+    const rank = (m: IndexedName, s: number) => s - (m.strength === 'weak' ? 0.05 : 0);
+    if (!current || rank(match, nameScore) > rank(current.match, current.nameScore)) {
+      bestPerEntry.set(match.entry.key, { match, nameScore });
+    }
+  }
+
+  const scored = [...bestPerEntry.values()].map(({ match, nameScore }) => ({
+    candidate: scoreName(match, nameScore, query),
+    extraTokens: Math.abs(match.tokens.length - tokens.length),
+  }));
+  const strengthRank = { primary_name: 0, alias: 1, weak_alias: 2 } as Record<string, number>;
+  scored.sort(
+    (a, b) =>
+      b.candidate.score - a.candidate.score ||
+      a.extraTokens - b.extraTokens ||
+      (strengthRank[a.candidate.matched_on] ?? 3) - (strengthRank[b.candidate.matched_on] ?? 3),
+  );
+  const ranked = scored.map((s) => s.candidate);
+  const hits = ranked.filter((c) => c.verdict !== 'CLEAR').slice(0, MAX_CANDIDATES);
+  const nearMisses = ranked
+    .filter((c) => c.verdict === 'CLEAR')
+    .slice(0, MAX_NEAR_MISSES)
+    .map((c) => ({ ...c, reasons: [...c.reasons, `below the ${THRESHOLDS.review} review threshold`] }));
+  return { hits, nearMisses };
+}
+
+function summarize(label: Label, candidates: Candidate[], input: string): string {
+  if (label === 'CLEAR') return `No sanctions-list entry closely matches "${input}" on the US, UN, EU or UK lists.`;
+  const top = candidates[0]!;
+  const regimes = [...new Set(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime))].join(', ');
+  const verb = label === 'BLOCK' ? 'Match' : 'Possible match';
+  return `${verb}: "${top.matched_name}" on the ${regimes} list${regimes.includes(',') ? 's' : ''} (${top.reasons[0]}). Verify against the official notice.`;
+}
+
+export function screen(index: ScreeningIndex, query: Query): ScreeningResult {
+  const detected = detectInput(query.input);
+  const { hits, nearMisses } =
+    detected.kind === 'identifier'
+      ? { hits: screenIdentifier(index, detected.type, detected.value, detected.label), nearMisses: [] }
+      : screenName(index, query, detected.value);
+
+  const label: Label = hits.some((c) => c.verdict === 'BLOCK') ? 'BLOCK' : hits.length > 0 ? 'REVIEW' : 'CLEAR';
+  const regimes = Object.fromEntries(
+    REGIMES.map((r) => {
+      const inRegime = hits.filter((c) => c.regime === r);
+      return [r, inRegime.some((c) => c.verdict === 'BLOCK') ? 'match' : inRegime.length > 0 ? 'possible' : 'clear'];
+    }),
+  ) as ScreeningResult['regimes'];
+  const confidence = hits[0]?.score ?? (nearMisses[0] ? round(1 - nearMisses[0].score) : 1);
+
+  return {
+    input: { value: detected.value, detected_as: detected.kind === 'identifier' ? detected.label : 'name' },
+    label,
+    confidence,
+    summary: summarize(label, hits, detected.value),
+    regimes,
+    candidates: hits,
+    near_misses: nearMisses,
+  };
+}

@@ -1,0 +1,79 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ScreeningIndex } from '../src/index.ts';
+import { screen } from '../src/match.ts';
+import type { ListEntry } from '../src/types.ts';
+import { loadAllFixtures } from './helpers.ts';
+
+const index = new ScreeningIndex(loadAllFixtures());
+
+test('an exact person name without corroboration is REVIEW, never BLOCK', () => {
+  const r = screen(index, { input: 'Germain Katanga' });
+  assert.equal(r.label, 'REVIEW');
+  assert.ok(r.candidates[0]!.reasons.some((x) => x.includes('no date of birth or nationality')));
+});
+
+test('a matching date of birth confirms the person and blocks', () => {
+  const r = screen(index, { input: 'Katanga Germain', birthDate: '1978-04-28' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.regimes.UN, 'match');
+});
+
+test('typos and transliterations are still found', () => {
+  assert.equal(screen(index, { input: 'Germain Kattanga' }).label, 'REVIEW');
+  const r = screen(index, { input: 'Sadam Husayn al Tikriti', birthYear: 1937, nationality: 'Iraq' });
+  assert.equal(r.label, 'BLOCK');
+});
+
+test('a contradicting birth year clears the match and explains why', () => {
+  const r = screen(index, { input: 'Saddam Hussein Al-Tikriti', birthYear: 1985 });
+  assert.equal(r.label, 'CLEAR');
+  assert.ok(r.near_misses.some((c) => c.reasons.some((x) => x.startsWith('birth year differs'))));
+});
+
+test('crypto addresses from the overflow file block on the US list only', () => {
+  const r = screen(index, { input: 'TVXHp8bMrpRd5HGy3w1yu9f87qwRrMHFp8' });
+  assert.equal(r.label, 'BLOCK');
+  assert.deepEqual(r.regimes, { US: 'match', UN: 'clear', EU: 'clear', UK: 'clear' });
+  assert.equal(r.input.detected_as, 'TRON address');
+});
+
+test('an IMO number shows exactly which regimes list the ship', () => {
+  const r = screen(index, { input: 'IMO9562233' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.regimes.UK, 'match');
+  assert.equal(r.candidates[0]!.matched_on, 'IMO');
+});
+
+test('an exact entity name blocks and prefers the closest listed name', () => {
+  const r = screen(index, { input: 'Bank Melli Iran', subjectType: 'entity' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.candidates[0]!.matched_name, 'BANK MELLI IRAN');
+});
+
+test('unlisted names are CLEAR', () => {
+  assert.equal(screen(index, { input: 'Deutsche Bank AG', subjectType: 'entity' }).label, 'CLEAR');
+  assert.equal(screen(index, { input: 'Maria Garcia', subjectType: 'individual' }).label, 'CLEAR');
+  assert.equal(screen(index, { input: '' }).label, 'CLEAR');
+});
+
+test('a weak alias can raise a review but never blocks on its own', () => {
+  const entry: ListEntry = {
+    key: 'UK:TEST1', regime: 'UK', sourceId: 'TEST1', subjectType: 'entity',
+    names: [{ value: 'Primary Holdings Group', strength: 'primary' }, { value: 'Zephyr Logistics', strength: 'weak' }],
+    birthYears: [], birthDates: [], nationalities: [], programmes: ['TEST'], listedOn: null, identifiers: [], notice: null,
+  };
+  const r = screen(new ScreeningIndex([entry]), { input: 'Zephyr Logistics', subjectType: 'entity' });
+  assert.equal(r.label, 'REVIEW');
+  assert.equal(r.candidates[0]!.matched_on, 'weak_alias');
+});
+
+test('searching for a person does not block on an entity of the same name', () => {
+  const entry: ListEntry = {
+    key: 'US:TEST2', regime: 'US', sourceId: 'TEST2', subjectType: 'entity',
+    names: [{ value: 'Orion Petrov', strength: 'primary' }],
+    birthYears: [], birthDates: [], nationalities: [], programmes: [], listedOn: null, identifiers: [], notice: null,
+  };
+  const r = screen(new ScreeningIndex([entry]), { input: 'Orion Petrov', subjectType: 'individual' });
+  assert.notEqual(r.label, 'BLOCK');
+});
