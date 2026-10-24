@@ -47,8 +47,10 @@ export function loadEu(csv: string): { entries: ListEntry[]; publishedAt: string
     const to = Number(clean(row.BirthDate_YearRangeTo));
     if (from && to && to >= from && to - from <= 10) builder.addYears(Array.from({ length: to - from + 1 }, (_, i) => from + i));
 
-    const citizenship = clean(row.Citizenship_CountryDescription);
-    if (citizenship) builder.addNationality(citizenship);
+    // The EU file fills only the ISO code for citizenship; the description column is empty.
+    const citizenship = clean(row.Citizenship_CountryIso2Code);
+    if (citizenship) builder.addNationalityCode(citizenship);
+    else if (clean(row.Citizenship_CountryDescription)) builder.addNationality(clean(row.Citizenship_CountryDescription));
 
     const idType = ID_TYPES.get(clean(row.Identification_TypeCode));
     const idNumber = clean(row.Identification_Number);

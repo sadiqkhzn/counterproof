@@ -51,6 +51,13 @@ test('EU: one row per fact is grouped into one entry per entity', () => {
   assert.ok(saddam.notice?.startsWith('http'));
 });
 
+test('EU: citizenship is read from the ISO code column, the only one the file fills', () => {
+  const { entries } = loadEu(fixture('eu.csv'));
+  const byId = (id: string) => entries.find((e) => e.key === `EU:${id}`)!;
+  assert.deepEqual(byId('13').nationalities, ['IQ']);
+  assert.deepEqual(byId('3183').nationalities, ['CD']);
+});
+
 test('UK: report date, ships with IMO, name types in any casing, placeholder dates', () => {
   const { entries, publishedAt } = loadUk(fixture('uk.csv'));
   assert.equal(publishedAt, '2026-10-16');
