@@ -1,0 +1,35 @@
+# Counterproof
+
+**Know who you're dealing with, with proof.**
+
+Paste a company, a person, a crypto wallet or a vessel. Counterproof screens it against the **US (OFAC), UN, EU and UK** sanctions lists, follows **ownership** and **on-chain exposure**, and returns **CLEAR / REVIEW / BLOCK** with an explanation of every match. Each answer comes with evidence anyone can verify: the exact list versions checked, plus [Telegraph](https://telegraphprotocol.com) receipts for every piece of intelligence bought.
+
+Built for the Telegraph Hackathon Season II (Apps & Agents · Miners · Evaluators), covering three commercial missions:
+
+| Mission | Workflow |
+|---|---|
+| 01 · Exchange | Screen a token-listing applicant: issuer, team, treasury wallets |
+| 04 · Legal | Client-onboarding diligence pack: registry, ownership, sanctions, litigation |
+| 08 · Commodities | Cargo deal check: vessel by IMO, owner, and where sanctions regimes disagree |
+
+> Status: under active development. Runs on **Base Sepolia testnet**. No real money moves through this product.
+
+## Repository layout
+
+| Path | What it is | Status |
+|---|---|---|
+| [`miners/sanctions-screener`](miners/sanctions-screener) | Telegraph miner for `SANCTIONS_SCREENING_MATCH`: four official lists, explainable fuzzy matching, identifier matching (IMO, crypto addresses, registration IDs) | in progress |
+| [`miners/metar-history`](miners/metar-history) | Telegraph miner for `WEATHER_FORECAST_VERIFY`: full METAR history for any airport since 1990 | working, 23 tests |
+| `app/` | The Counterproof web app and API | planned |
+| `packages/` | TypeScript SDK and MCP server for other agents | planned |
+
+## Principles
+
+- **Explainable, not magic.** Every match shows which name, alias or identifier matched and why. Near-misses we rejected are shown too.
+- **Possible match, not accusation.** Results describe what the official lists contain. They are information, not legal clearance.
+- **Verifiable.** List files are hashed at fetch time, and Telegraph calls carry signal hashes anyone can resolve.
+- **Private by default.** Screened names are not stored unless the user saves them to a watchlist.
+
+## Data sources
+
+US Treasury OFAC SDN list (public domain) · UN Security Council Consolidated List · EU Financial Sanctions Files · UK Sanctions List (FCDO, Open Government Licence) · GLEIF LEI data (CC0) · Iowa Environmental Mesonet (METAR).
