@@ -1,0 +1,21 @@
+{
+  "name": "@counterproof/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Counterproof evidence engine: company ownership from GLEIF, wallet exposure, Telegraph purchases and verifiable audit packs. Shared by the app, SDK and MCP server.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./gleif": "./src/gleif.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0"
+  }
+}
