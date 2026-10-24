@@ -100,3 +100,8 @@ test('does not retry a client error such as 404', () =>
 test('downloads OFAC files from the Sanctions List Service directly', () => {
   for (const file of SOURCES.US) assert.match(file.url, /^https:\/\/sanctionslistservice\.ofac\.treas\.gov\/api\/publicationpreview\/exports\//);
 });
+
+test('gives slow IPv4 handshakes time before falling back to another address', async () => {
+  const { getDefaultAutoSelectFamilyAttemptTimeout } = await import('node:net');
+  assert.ok(getDefaultAutoSelectFamilyAttemptTimeout() >= 5_000);
+});

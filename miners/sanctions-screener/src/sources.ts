@@ -1,11 +1,18 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { join } from 'node:path';
 import { loadEu } from './loaders/eu.ts';
 import { loadOfac } from './loaders/ofac.ts';
 import { loadUk } from './loaders/uk.ts';
 import { loadUn } from './loaders/un.ts';
 import { REGIMES, type ListEntry, type Regime } from './types.ts';
+
+// Node gives each resolved address 250 ms before trying the next. The OFAC host often needs longer over IPv4, and
+// where IPv6 is unroutable (Docker's default) the next address fails at once, so the whole download failed with
+// ETIMEDOUT after ~300 ms. Every process that downloads lists imports this module.
+const CONNECT_ATTEMPT_TIMEOUT_MS = 5_000;
+setDefaultAutoSelectFamilyAttemptTimeout(CONNECT_ATTEMPT_TIMEOUT_MS);
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
