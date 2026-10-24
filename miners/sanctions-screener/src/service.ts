@@ -20,6 +20,14 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
   lists: ListProvenance[];
 };
 
+export class IncompleteListsError extends Error {
+  readonly missing: Regime[];
+  constructor(missing: Regime[]) {
+    super(`Cannot confirm a clear result: the ${missing.join(', ')} list${missing.length > 1 ? 's are' : ' is'} not loaded yet; retry shortly`);
+    this.missing = missing;
+  }
+}
+
 function provenance(status: RegimeStatus): ListProvenance {
   return {
     regime: status.regime,
@@ -49,7 +57,8 @@ export class ScreeningService {
   screen(raw: Record<string, unknown>, now: Date = new Date()): ScreenResponse {
     const result = screen(this.index, parseScreenRequest(raw, now));
     const missing = this.missingRegimes;
-    // A list we could not load was not checked, so it must never be reported as clear.
+    // A match on the lists we have is still a match, but "clear" would claim lists we never checked.
+    if (result.label === 'CLEAR' && missing.length > 0) throw new IncompleteListsError(missing);
     const regimes = { ...result.regimes } as ScreenResponse['regimes'];
     for (const regime of missing) regimes[regime] = 'unavailable';
     const summary =

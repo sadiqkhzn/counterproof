@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { InputError } from './request.ts';
-import type { ScreeningService } from './service.ts';
+import { IncompleteListsError, type ScreeningService } from './service.ts';
 
 const MAX_BODY_BYTES = 10_000;
 
@@ -61,6 +61,10 @@ export function createHandler(getService: () => ScreeningService | null) {
         const raw = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await readJson(req);
         send(res, 200, service.screen(raw));
       } catch (error) {
+        if (error instanceof IncompleteListsError) {
+          send(res, 503, { error: { code: 'LISTS_INCOMPLETE', message: error.message, missing: error.missing } });
+          return;
+        }
         if (!(error instanceof InputError)) throw error;
         const status = error.code === 'BODY_TOO_LARGE' ? 413 : error.code === 'UNSUPPORTED_MEDIA_TYPE' ? 415 : 400;
         send(res, status, { error: { code: error.code, message: error.message } });

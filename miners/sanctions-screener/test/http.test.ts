@@ -59,14 +59,26 @@ test('POST /screen accepts a JSON body', async () => {
   assert.equal(body.regimes.UK, 'match');
 });
 
-test('a list that failed to load is reported as unavailable, never clear', async () => {
+test('with a list missing, a clear result is refused rather than claimed', async () => {
+  current = new ScreeningService(
+    entries.filter((e) => e.regime !== 'US'),
+    REGIMES.filter((r) => r !== 'US').map(status),
+  );
+  // This wallet is only on the US list, so without it the answer would wrongly be CLEAR.
+  const { status: code, body } = await getJson('/screen?q=TVXHp8bMrpRd5HGy3w1yu9f87qwRrMHFp8');
+  assert.equal(code, 503);
+  assert.equal(body.error.code, 'LISTS_INCOMPLETE');
+  assert.deepEqual(body.error.missing, ['US']);
+});
+
+test('with a list missing, a match on the other lists is still reported', async () => {
   current = new ScreeningService(
     entries.filter((e) => e.regime !== 'UK'),
     REGIMES.filter((r) => r !== 'UK').map(status),
   );
-  const { body } = await getJson('/screen?q=Deutsche%20Bank%20AG&type=entity');
-  assert.equal(body.label, 'CLEAR');
-  assert.equal(body.is_match, false);
+  const { status: code, body } = await getJson('/screen?q=Katanga%20Germain&dob=1978-04-28');
+  assert.equal(code, 200);
+  assert.equal(body.label, 'BLOCK');
   assert.equal(body.regimes.UK, 'unavailable');
   assert.match(body.summary, /Not checked: the UK list was unavailable\./);
 });
