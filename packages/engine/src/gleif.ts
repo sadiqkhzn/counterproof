@@ -10,6 +10,8 @@ export type LeiRecord = {
   otherNames: { name: string; type: string }[];
   jurisdiction: string | null;
   country: string | null;
+  // GENERAL, BRANCH, FUND, SOLE_PROPRIETOR, RESIDENT_GOVERNMENT_ENTITY, INTERNATIONAL_ORGANIZATION
+  category: string | null;
   entityStatus: string;
   registrationStatus: string;
 };
@@ -36,6 +38,7 @@ type RecordJson = {
       transliteratedOtherNames?: { name: string; type: string }[];
       jurisdiction?: string | null;
       legalAddress?: { country?: string | null };
+      category?: string | null;
       status: string;
     };
     registration: { status: string };
@@ -50,6 +53,7 @@ export function toLeiRecord(json: RecordJson): LeiRecord {
     otherNames: [...(entity.otherNames ?? []), ...(entity.transliteratedOtherNames ?? [])].map(({ name, type }) => ({ name, type })),
     jurisdiction: entity.jurisdiction ?? null,
     country: entity.legalAddress?.country ?? null,
+    category: entity.category ?? null,
     entityStatus: entity.status,
     registrationStatus: json.attributes.registration.status,
   };
@@ -89,6 +93,17 @@ export class GleifClient {
     const query = `filter[entity.names]=${encodeURIComponent(name)}&page[size]=${limit}`;
     const body = await this.get<{ data: RecordJson[] }>(`/lei-records?${query}`);
     return (body?.data ?? []).map(toLeiRecord);
+  }
+
+  // Typo-tolerant legal-name suggestions. Finds the main entity when the user types a short legal form that differs
+  // from the registered one ("Deutsche Bank AG" for DEUTSCHE BANK AKTIENGESELLSCHAFT), which search() can miss.
+  async fuzzyNames(name: string): Promise<{ name: string; lei: string }[]> {
+    type Completion = { attributes: { value: string }; relationships?: { 'lei-records'?: { data?: { id: string } } } };
+    const body = await this.get<{ data: Completion[] }>(`/fuzzycompletions?field=entity.legalName&q=${encodeURIComponent(name)}`);
+    return (body?.data ?? []).flatMap((c) => {
+      const lei = c.relationships?.['lei-records']?.data?.id;
+      return lei ? [{ name: c.attributes.value, lei }] : [];
+    });
   }
 
   async parent(lei: string, level: ParentLevel): Promise<ParentLink> {

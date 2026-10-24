@@ -8,7 +8,15 @@
     "node": ">=22.18"
   },
   "exports": {
-    "./gleif": "./src/gleif.ts"
+    "./gleif": "./src/gleif.ts",
+    "./ownership": "./src/ownership.ts",
+    "./screener": "./src/screener.ts",
+    "./exposure": "./src/exposure.ts",
+    "./names": "./src/names.ts",
+    "./telegraph": "./src/telegraph.ts",
+    "./wallet": "./src/wallet.ts",
+    "./pack": "./src/pack.ts",
+    "./check": "./src/check.ts"
   },
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
@@ -17,5 +25,11 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "typescript": "^5.8.0"
+  },
+  "dependencies": {
+    "@x402/core": "2.25.0",
+    "@x402/evm": "2.25.0",
+    "@x402/fetch": "2.25.0",
+    "viem": "2.56.3"
   }
 }

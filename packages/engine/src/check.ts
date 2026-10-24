@@ -1,0 +1,90 @@
+// One counterparty check, end to end: screen the input, add ownership (companies) or wallet exposure (EVM addresses),
+// and seal everything into an audit pack. A part that cannot run is recorded as not checked, never silently dropped.
+
+import type { BlockscoutClient } from './exposure.ts';
+import { walletExposure, type ExposureFinding } from './exposure.ts';
+import type { GleifClient } from './gleif.ts';
+import { ownershipChain, resolveCompany, screenOwnership, type OwnershipFinding } from './ownership.ts';
+import { buildPack, type Pack, type PackCoverage } from './pack.ts';
+import type { ScreenQuery, ScreenerClient } from './screener.ts';
+import type { Purchase, TelegraphClient } from './telegraph.ts';
+
+export type CheckDeps = {
+  screener: Pick<ScreenerClient, 'screen'>;
+  gleif?: Pick<GleifClient, 'record' | 'search' | 'fuzzyNames' | 'parent'>;
+  explorer?: Pick<BlockscoutClient, 'transfers'>;
+  // When set, an independent second opinion is bought from the Telegraph network and sealed into the pack.
+  telegraph?: Pick<TelegraphClient, 'ask'>;
+};
+
+export type CheckInput = { input: string; type?: ScreenQuery['type']; dob?: string; nationality?: string };
+
+export type CheckOutcome = {
+  pack: Pack;
+  // what ran, what was skipped and why: shown to the user next to the verdict
+  coverage: PackCoverage[];
+  // the company GLEIF matched, so the user can see which entity's ownership was followed
+  company: { lei: string; legalName: string; ambiguous: boolean } | null;
+};
+
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const LEI = /^[A-Za-z0-9]{18}\d{2}$/;
+
+export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date = new Date()): Promise<CheckOutcome> {
+  const input = request.input.trim();
+  const coverage: CheckOutcome['coverage'] = [];
+  const screening = await deps.screener.screen({ q: input, type: request.type, dob: request.dob, nationality: request.nationality });
+  coverage.push({ part: 'sanctions', status: 'checked', note: `US, UN, EU and UK lists (${screening.lists.map((l) => `${l.regime} ${l.published_at?.slice(0, 10) ?? '?'}`).join(', ')})` });
+
+  const isWallet = EVM_ADDRESS.test(input);
+  const isCompany = !isWallet && (request.type === 'entity' || LEI.test(input) || (!request.type && screening.input.detected_as === 'LEI'));
+
+  let ownership: OwnershipFinding | null = null;
+  let company: CheckOutcome['company'] = null;
+  if (!isCompany || !deps.gleif) {
+    coverage.push({ part: 'ownership', status: 'not applicable', note: isCompany ? 'no company registry configured' : 'only companies have an ownership chain' });
+  } else {
+    try {
+      const resolved = await resolveCompany(deps.gleif, input);
+      if (!resolved.chosen) {
+        coverage.push({ part: 'ownership', status: 'failed', note: 'no company in the GLEIF register matches this name closely enough; give its LEI to follow its owners' });
+      } else {
+        company = { lei: resolved.chosen.lei, legalName: resolved.chosen.legalName, ambiguous: resolved.ambiguous };
+        ownership = await screenOwnership(deps.screener, await ownershipChain(deps.gleif, resolved.chosen));
+        coverage.push({ part: 'ownership', status: 'checked', note: `GLEIF parents of ${resolved.chosen.legalName} (${resolved.chosen.lei})${resolved.ambiguous ? '; other registered companies have a similar name' : ''}` });
+      }
+    } catch (error) {
+      coverage.push({ part: 'ownership', status: 'failed', note: `ownership not checked: ${(error as Error).message}` });
+    }
+  }
+
+  let exposure: ExposureFinding | null = null;
+  if (!isWallet || !deps.explorer) {
+    coverage.push({ part: 'exposure', status: 'not applicable', note: isWallet ? 'no block explorer configured' : 'only EVM wallets have on-chain counterparties' });
+  } else {
+    try {
+      exposure = await walletExposure(deps.explorer, deps.screener, input);
+      coverage.push({ part: 'exposure', status: 'checked', note: `${exposure.coverage.screened} counterparties from ${exposure.coverage.transfers} Ethereum transfers` });
+    } catch (error) {
+      coverage.push({ part: 'exposure', status: 'failed', note: `exposure not checked: ${(error as Error).message}` });
+    }
+  }
+
+  const purchases: (Purchase & { purpose: string })[] = [];
+  if (!deps.telegraph) {
+    coverage.push({ part: 'second opinion', status: 'not applicable', note: 'no Telegraph wallet configured' });
+  } else {
+    try {
+      // Routed by intent: the node picks the best-ranked SANCTIONS_SCREENING_MATCH miner, which need not be ours.
+      const extra = [request.dob && `born ${request.dob}`, request.nationality && `nationality ${request.nationality}`].filter(Boolean).join(', ');
+      const purchase = await deps.telegraph.ask(`Screen "${input}"${extra ? ` (${extra})` : ''} against the OFAC SDN, UN, EU and UK sanctions lists and report any matches with confidence.`);
+      purchases.push({ ...purchase, purpose: 'independent second opinion' });
+      coverage.push({ part: 'second opinion', status: 'checked', note: `bought from Telegraph miner ${purchase.minerName || purchase.minerId} for $${purchase.costUsd.toFixed(2)} (signal ${purchase.signalHash?.slice(0, 12) ?? 'none'}…)` });
+    } catch (error) {
+      coverage.push({ part: 'second opinion', status: 'failed', note: `second opinion not bought: ${(error as Error).message}` });
+    }
+  }
+
+  const pack = buildPack({ subject: { input, type: request.type ?? null }, screening, ownership, exposure, coverage, purchases, now });
+  return { pack, coverage, company };
+}

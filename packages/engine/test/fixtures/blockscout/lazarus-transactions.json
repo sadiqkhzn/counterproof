@@ -1,0 +1,85 @@
+{
+ "items": [
+  {
+   "hash": "0xc9617ba91041a5730856dab8464328d7d6b7f12f060927cf3e6aa74759018f2b",
+   "timestamp": "2026-10-01T13:34:11.000000Z",
+   "from": {
+    "hash": "0x36B4ED9dCdC9BC05c712A0B4d9b904dc9FB1DE7a"
+   },
+   "to": {
+    "hash": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"
+   },
+   "value": "6438208349061858",
+   "status": "ok"
+  },
+  {
+   "hash": "0x1b25e6ad8a3344a18a23cffeda2759e8e7d7848115d7196045a5cff0ad2c77fa",
+   "timestamp": "2026-07-27T10:14:47.000000Z",
+   "from": {
+    "hash": "0x087238209BaC1D2985b12d7A4bE5bd75daA17243"
+   },
+   "to": {
+    "hash": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"
+   },
+   "value": "11000000000000",
+   "status": "ok"
+  },
+  {
+   "hash": "0x3ea22b4718f60851bdf4e54a2529bf9759775a419d7d8343f1b4381b2e151796",
+   "timestamp": "2026-04-09T12:21:35.000000Z",
+   "from": {
+    "hash": "0x8C75aD518Dce956b488AB65E36aB229d8664BF29"
+   },
+   "to": {
+    "hash": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"
+   },
+   "value": "45850000000000",
+   "status": "ok"
+  },
+  {
+   "hash": "0x74f7fbfe5a0bd3ef2189619497d9c8445a0b8e6d5630e490534a3d2b6924ac33",
+   "timestamp": "2025-03-01T20:12:47.000000Z",
+   "from": {
+    "hash": "0xE546480138D50Bb841B204691C39cC514858d101"
+   },
+   "to": {
+    "hash": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"
+   },
+   "value": "0",
+   "status": "ok"
+  },
+  {
+   "hash": "0x6cbd30d24ef00f00763617f75ac1c56fc6d41320cb11326df9603cb73932aa55",
+   "timestamp": "2024-08-06T18:16:23.000000Z",
+   "from": {
+    "hash": "0xFc3Ff9d9Abd3ABADda68821e443779bEb1082f43"
+   },
+   "to": {
+    "hash": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"
+   },
+   "value": "500000000000000",
+   "status": "ok"
+  },
+  {
+   "hash": "0xb37bc24d865a8021425dff01cd6cc7673010cb7642cd7c73be728cea8fda0dae",
+   "timestamp": "2024-05-13T23:33:35.000000Z",
+   "from": {
+    "hash": "0x09564aC9288eD66bD32E793E76ce4336C1a9eD00"
+   },
+   "to": {
+    "hash": "0x098B716B8Aaf21512996dC57EB0615e2383E2f96"
+   },
+   "value": "11111111111111",
+   "status": "ok"
+  }
+ ],
+ "next_page_params": {
+  "index": 14,
+  "value": "0",
+  "hash": "0x673e8b66443492cac63b94b6b3de9f57d89aeffaf6cfcf79f94f4725e13d705a",
+  "inserted_at": "2022-04-19T09:38:01.023597Z",
+  "block_number": 14614480,
+  "fee": "1126800000000000",
+  "items_count": 50
+ }
+}

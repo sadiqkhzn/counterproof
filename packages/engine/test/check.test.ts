@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runCheck } from '../src/check.ts';
+import type { LeiRecord, ParentLink } from '../src/gleif.ts';
+import type { ScreenQuery, ScreenResult } from '../src/screener.ts';
+import type { Transfer } from '../src/exposure.ts';
+
+const NOW = new Date('2026-10-24T12:00:00Z');
+const rec = (lei: string, legalName: string): LeiRecord => ({ lei, legalName, otherNames: [], jurisdiction: null, country: null, category: 'GENERAL', entityStatus: 'ACTIVE', registrationStatus: 'ISSUED' });
+
+function screener(blocked: string[] = [], detectedAs = 'name') {
+  return {
+    screen: async (q: ScreenQuery): Promise<ScreenResult> => {
+      const label = blocked.includes(q.q) ? 'BLOCK' : 'CLEAR';
+      return {
+        input: { value: q.q, detected_as: detectedAs }, label, is_match: label === 'BLOCK', confidence: 1, summary: `${label}: ${q.q}`,
+        regimes: { US: label === 'BLOCK' ? 'match' : 'clear', UN: 'clear', EU: 'clear', UK: 'clear' }, candidates: [], near_misses: [], screened_at: '',
+        lists: [{ regime: 'US', published_at: '2026-10-21T00:00:00Z', fetched_at: '', sha256: 'aa', entries: 1, stale: false }],
+      };
+    },
+  };
+}
+
+const gleif = (links: Record<string, ParentLink>) => ({
+  search: async () => [rec('SUB00000000000000001', 'Alpha Shipping Limited')],
+  fuzzyNames: async () => [],
+  record: async () => null,
+  parent: async (lei: string, level: 'direct' | 'ultimate') => (level === 'direct' ? links[lei] : undefined) ?? { kind: 'exception' as const, reason: 'NO_KNOWN_PERSON' },
+});
+
+test('a company gets sanctions and ownership; a sanctioned parent decides the verdict', async () => {
+  const deps = {
+    screener: screener(['Bad Holding PJSC']),
+    gleif: gleif({ SUB00000000000000001: { kind: 'parent', record: rec('PAR00000000000000002', 'Bad Holding PJSC') } }),
+  };
+  const outcome = await runCheck(deps, { input: 'Alpha Shipping Limited', type: 'entity' }, NOW);
+  assert.equal(outcome.pack.verdict.label, 'REVIEW');
+  assert.equal(outcome.company?.legalName, 'Alpha Shipping Limited');
+  assert.deepEqual(outcome.coverage.map((c) => [c.part, c.status]), [['sanctions', 'checked'], ['ownership', 'checked'], ['exposure', 'not applicable'], ['second opinion', 'not applicable']]);
+});
+
+test('a person gets sanctions only', async () => {
+  const outcome = await runCheck({ screener: screener(), gleif: gleif({}) }, { input: 'Germain Katanga', type: 'individual' }, NOW);
+  assert.deepEqual(outcome.coverage.map((c) => c.status), ['checked', 'not applicable', 'not applicable', 'not applicable']);
+  assert.equal(outcome.pack.ownership, null);
+});
+
+test('a wallet gets sanctions and exposure', async () => {
+  const me = '0x1111111111111111111111111111111111111111';
+  const bad = '0x2222222222222222222222222222222222222222';
+  const transfers: Transfer[] = [{ hash: '0x1', timestamp: '2026-10-01', from: me, to: bad, asset: 'ETH', value: '1' }];
+  const outcome = await runCheck({ screener: screener([bad], 'EVM address'), explorer: { transfers: async () => transfers } }, { input: me }, NOW);
+  assert.equal(outcome.pack.verdict.label, 'REVIEW');
+  assert.equal(outcome.coverage.find((c) => c.part === 'exposure')?.status, 'checked');
+});
+
+test('a registry outage is recorded as not checked, and the screening still completes', async () => {
+  const down = { search: async () => { throw new Error('GLEIF unreachable'); }, fuzzyNames: async () => [], record: async () => null, parent: async () => ({ kind: 'unreported' as const }) };
+  const outcome = await runCheck({ screener: screener(), gleif: down }, { input: 'Alpha Shipping Limited', type: 'entity' }, NOW);
+  const own = outcome.coverage.find((c) => c.part === 'ownership')!;
+  assert.equal(own.status, 'failed');
+  assert.match(own.note, /GLEIF unreachable/);
+  assert.equal(outcome.pack.verdict.label, 'CLEAR');
+  assert.match(outcome.pack.verdict.reasons.at(-1)!, /^Not checked \(ownership\): ownership not checked: GLEIF unreachable/);
+  assert.deepEqual(outcome.pack.coverage, outcome.coverage, 'coverage is sealed into the pack');
+});
+
+test('with a wallet, a second opinion is bought from Telegraph and sealed with its receipt', async () => {
+  const asked: string[] = [];
+  const telegraph = {
+    ask: async (query: string) => {
+      asked.push(query);
+      return { minerId: '4433', minerName: 'livecert', intent: 'SANCTIONS_SCREENING_MATCH', endpoint: '/screen', reasoning: null, result: { matches: [] }, costUsd: 0.01, durationMs: 300, signalHash: '0xsig', receipt: null };
+    },
+  };
+  const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'Ivan Petrov', type: 'individual', dob: '1974', nationality: 'Cyprus' }, NOW);
+  assert.equal(asked[0], 'Screen "Ivan Petrov" (born 1974, nationality Cyprus) against the OFAC SDN, UN, EU and UK sanctions lists and report any matches with confidence.');
+  assert.deepEqual(outcome.pack.purchases.map((p) => [p.purpose, p.miner_name, p.signal_hash]), [['independent second opinion', 'livecert', '0xsig']]);
+  assert.match(outcome.coverage.at(-1)!.note, /bought from Telegraph miner livecert for \$0\.01/);
+});
+
+test('a refused purchase (budget, no funds) is recorded and the check still completes', async () => {
+  const telegraph = { ask: async () => { throw new Error('quoted 10000 uUSDC would pass the daily cap'); } };
+  const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'x', type: 'individual' }, NOW);
+  assert.equal(outcome.coverage.at(-1)!.status, 'failed');
+  assert.equal(outcome.pack.purchases.length, 0);
+});
