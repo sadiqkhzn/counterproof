@@ -40,7 +40,7 @@ Docker: `docker build -t sanctions-screener . && docker run -p 8080:8080 -v scre
 | `q` | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), or an EVM, TRON or Bitcoin address. At most 200 characters |
 | `type` | no | `individual`, `entity`, `vessel` or `aircraft` |
 | `dob` | no | `YYYY-MM-DD` or `YYYY`, for a person |
-| `nationality` | no | Country name in English, e.g. `Iraq`, `Russian Federation` |
+| `nationality` | no | Country name in English or ISO 3166 code, e.g. `Iraq`, `Russian Federation`, `North Korea`, `IQ`. Unrecognised values are rejected |
 
 Key response fields:
 

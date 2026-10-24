@@ -59,7 +59,7 @@ endpoints:
           - name: nationality
             type: string
             intents: ["*"]
-            description: "Country of nationality in English, e.g. Iraq, Russian Federation, Türkiye."
+            description: "Country of nationality, as an English name or ISO 3166 two-letter code, e.g. Iraq, Russian Federation, North Korea, IQ."
   - path: /lists
     external_path: /lists
     method: GET
