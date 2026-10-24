@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Counterproof</title>
+  <meta name="description" content="Screen a company, person, wallet or vessel against the US, UN, EU and UK sanctions lists, follow its owners and counterparties, and get evidence anyone can verify.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23174a7c'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="/" aria-label="Counterproof home">
+        <span class="mark" aria-hidden="true"></span>
+        <span>Counterproof</span>
+      </a>
+      <nav class="top-nav">
+        <a href="#verify">Verify a pack</a>
+        <span id="status" class="status" title="Loaded list versions">Loading lists…</span>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Know who you're dealing with, <em>with proof.</em></h1>
+      <p class="lede">One check against the <strong>US, UN, EU and UK</strong> sanctions lists, the company's owners and a wallet's counterparties. Every answer explains itself and comes with an audit pack anyone can verify.</p>
+    </section>
+
+    <form id="check-form" class="search" autocomplete="off">
+      <div class="search-main">
+        <label class="sr-only" for="q">Who are you checking?</label>
+        <input id="q" name="input" maxlength="200" required placeholder="Company, person, wallet address, vessel IMO or LEI" spellcheck="false">
+        <button id="go" type="submit">Check</button>
+      </div>
+      <div class="search-opts">
+        <div class="seg" role="radiogroup" aria-label="What is it?">
+          <label><input type="radio" name="type" value="" checked><span>Auto</span></label>
+          <label><input type="radio" name="type" value="entity"><span>Company</span></label>
+          <label><input type="radio" name="type" value="individual"><span>Person</span></label>
+          <label><input type="radio" name="type" value="vessel"><span>Vessel</span></label>
+        </div>
+        <div class="person-fields">
+          <label>Date or year of birth <input name="dob" maxlength="10" placeholder="1978-04-28 or 1978"></label>
+          <label>Nationality <input name="nationality" maxlength="60" placeholder="Iraq, North Korea, IQ…"></label>
+        </div>
+      </div>
+      <div class="chips" aria-label="Try a hard case">
+        <span class="chips-label">Try a hard case:</span>
+        <button type="button" class="chip" data-input="SBERBANK CIB (UK) LIMITED" data-type="entity" title="Not listed itself; its ultimate parent is">Owned by a sanctioned bank</button>
+        <button type="button" class="chip" data-input="Sadam Husayn al Tikriti" data-type="individual" data-dob="1937" data-nationality="Iraq" title="Different spelling of a listed name">Transliterated name</button>
+        <button type="button" class="chip" data-input="253400V1H6ART1UQ0N98" title="VTB Bank's LEI, published only by OFAC">Company LEI</button>
+        <button type="button" class="chip" data-input="0x36B4ED9dCdC9BC05c712A0B4d9b904dc9FB1DE7a" title="Sent ETH to an OFAC-listed Lazarus Group address">Wallet one hop from Lazarus</button>
+        <button type="button" class="chip" data-input="IMO 9562233" title="Listed by the UK only">UK-only tanker</button>
+        <button type="button" class="chip" data-input="Germain Katanga" data-type="individual" title="Same name as a listed person, no date of birth">Name without a birth date</button>
+      </div>
+    </form>
+
+    <div id="progress" class="progress" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <span id="progress-text">Checking…</span>
+    </div>
+
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <section id="result" class="result" hidden aria-live="polite"></section>
+
+    <section id="verify" class="verify card">
+      <h2>Verify an audit pack</h2>
+      <p class="muted">Drop a pack someone gave you. Its seal shows whether it was changed, and each Telegraph purchase in it is checked against the network's public record. Nothing is uploaded except the pack itself.</p>
+      <label class="drop" id="drop">
+        <input id="pack-file" type="file" accept="application/json,.json">
+        <span>Choose a <code>.json</code> pack or drop it here</span>
+      </label>
+      <div id="verify-out"></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p><strong>Information, not legal clearance.</strong> Results describe what the official lists, the GLEIF register and the Ethereum chain contain at the times shown. A possible match is not an accusation.</p>
+    <p class="muted">Sources: US Treasury OFAC SDN · UN Security Council Consolidated List · EU Financial Sanctions Files · UK Sanctions List (FCDO, OGL) · GLEIF (CC0) · Blockscout · Telegraph Protocol (Base Sepolia testnet).</p>
+  </footer>
+
+  <template id="tpl-node"><li class="node"><span class="badge"></span><div><div class="node-name"></div><div class="node-meta muted"></div></div></li></template>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

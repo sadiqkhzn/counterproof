@@ -20,8 +20,9 @@ Built for the Telegraph Hackathon Season II (Apps & Agents · Miners · Evaluato
 |---|---|---|
 | [`miners/sanctions-screener`](miners/sanctions-screener) | Telegraph miner for `SANCTIONS_SCREENING_MATCH`: four official lists, explainable fuzzy matching, exact matching of vessel IMO numbers and crypto wallets | working, Docker image, [benchmarked](miners/sanctions-screener/bench/RESULTS.md) |
 | [`miners/metar-history`](miners/metar-history) | Telegraph miner for `WEATHER_FORECAST_VERIFY`: full METAR history for any airport since 1990 | working, 23 tests |
-| `app/` | The Counterproof web app and API | planned |
-| `packages/` | TypeScript SDK and MCP server for other agents | planned |
+| [`app`](app) | The Counterproof web app and JSON API: one box, verdict with reasons, ownership chain, wallet exposure, Telegraph second opinion, sealed audit pack and verifier | working |
+| [`packages/engine`](packages/engine) | Evidence engine: GLEIF ownership, Ethereum exposure, Telegraph purchases with spending caps, audit packs | working |
+| `packages/sdk`, `packages/mcp` | TypeScript SDK and MCP server for other agents | planned |
 
 ## Principles
 

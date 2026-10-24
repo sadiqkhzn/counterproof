@@ -1,0 +1,94 @@
+import { readFile } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { extname, join, normalize } from 'node:path';
+import { BlockscoutClient } from '../../packages/engine/src/exposure.ts';
+import { GleifClient } from '../../packages/engine/src/gleif.ts';
+import { ScreenerClient } from '../../packages/engine/src/screener.ts';
+import { SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
+import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
+import { ApiError, handleCheck, handleVerify, RateLimiter, send, type AppDeps } from './api.ts';
+import { loadConfig } from './config.ts';
+
+const config = loadConfig();
+const PUBLIC_DIR = new URL('../public/', import.meta.url).pathname;
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
+
+const limiter = new SpendLimiter({ perCallUusdc: config.perCallUusdc, dailyUusdc: config.dailyUusdc });
+const wallet = config.walletKey ? payingFetchFromKey(config.walletKey) : null;
+const telegraph = new TelegraphClient({ nodeUrl: config.telegraphNode, payingFetch: wallet?.fetch ?? null, limiter });
+const screener = new ScreenerClient({ baseUrl: config.screenerUrl });
+
+const deps: AppDeps = {
+  screener,
+  gleif: new GleifClient(),
+  explorer: new BlockscoutClient(),
+  telegraph: wallet ? telegraph : undefined,
+  signals: telegraph,
+  status: async () => {
+    const lists = await fetch(`${config.screenerUrl}/lists`, { signal: AbortSignal.timeout(5_000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    return {
+      lists,
+      telegraph: { node: config.telegraphNode, wallet: wallet?.address ?? null, spent_today_usd: limiter.spent / 1e6, caps_usd: { per_call: config.perCallUusdc / 1e6, per_day: config.dailyUusdc / 1e6 } },
+    };
+  },
+};
+
+const checks = new RateLimiter(config.checksPerMinute);
+
+async function serveStatic(res: ServerResponse, pathname: string): Promise<boolean> {
+  const file = normalize(join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname));
+  if (!file.startsWith(PUBLIC_DIR)) return false;
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+  if (req.method === 'POST' && pathname === '/api/check') {
+    if (!checks.allow(req.socket.remoteAddress ?? 'unknown')) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
+    send(res, 200, await handleCheck(deps, req));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/verify') {
+    send(res, 200, await handleVerify(deps, req));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/status') {
+    send(res, 200, await deps.status());
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/healthz') {
+    send(res, 200, { ok: true });
+    return;
+  }
+  if (req.method === 'GET' && (await serveStatic(res, pathname))) return;
+  throw new ApiError(404, 'NOT_FOUND', 'not found');
+}
+
+createServer((req, res) => {
+  const started = Date.now();
+  // Only the path is logged: what people screen is not ours to keep.
+  res.on('finish', () => {
+    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    if (path.startsWith('/api/')) console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
+  });
+  route(req, res).catch((error: unknown) => {
+    if (error instanceof ApiError) {
+      send(res, error.status, { error: { code: error.code, message: error.message } });
+      return;
+    }
+    console.error('Unhandled request error', error);
+    if (!res.headersSent) send(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected error' } });
+    else res.end();
+  });
+}).listen(config.port, () => {
+  console.log(`Counterproof app on :${config.port} (screener ${config.screenerUrl}; Telegraph wallet ${wallet ? wallet.address : 'not configured'})`);
+});

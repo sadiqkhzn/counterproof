@@ -1,0 +1,19 @@
+{
+  "name": "counterproof-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Counterproof: screen a company, person, wallet or vessel against the US, UN, EU and UK sanctions lists, follow its owners and on-chain counterparties, and get a sealed audit pack anyone can verify.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0"
+  }
+}
