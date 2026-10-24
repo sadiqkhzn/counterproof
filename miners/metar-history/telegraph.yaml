@@ -1,0 +1,129 @@
+version: "1"
+kind: miner
+# Provisional id; confirm it is unused with the validation API (send miner_address) before registering.
+id: 731001
+slug: delayproof-metar-history
+protocol: generic
+name: DelayProof METAR History
+description: >
+  Observed airport weather for any ICAO station and any past UTC time since 1990, from the full
+  METAR reports archived by the Iowa Environmental Mesonet. Returns every report in the window
+  decoded (wind, gusts, visibility, runway visual range, present weather, clouds, temperature),
+  the report nearest a requested hour with its 10 m wind as wind_kmh_milli, and fixed
+  significant-weather flags: thunderstorm, freezing precipitation, heavy snow or ice, severe
+  phenomena, visibility below 800 m or RVR below 550 m, ceiling below 200 ft, wind of 35 kt or
+  more or gusts of 45 kt or more.
+# Replace with the deployed HTTPS host before validating stage 2 and registering.
+base_url: https://metar-history.example.com
+
+auth:
+  type: none
+
+rate_limit_per_sec: 5
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+
+docs:
+  website: https://mesonet.agron.iastate.edu/request/download.phtml
+  documentation: https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?help
+
+endpoints:
+  - path: /observations
+    external_path: /observations
+    method: GET
+    description: >
+      Observed weather recorded by one airport weather station for a past hour (when) or a past
+      window (start and end, at most 48 hours). USE THIS to check a weather claim against what the
+      station actually recorded, for example "was there a thunderstorm at EGSS around
+      2026-10-01T06:00Z?" or "what wind did KJFK record at 2026-09-20T06:00Z?". It does not
+      forecast and cannot answer for future times.
+    intents: [WEATHER_FORECAST_VERIFY]
+    params:
+      query:
+        required:
+          - name: site
+            type: string
+            intents: ["*"]
+            description: "ICAO airport code, 4 characters, e.g. EGSS, KJFK, LTFM. A 3-letter US station id such as JFK is also accepted. Not a city name and not lat/lon."
+        optional:
+          - name: when
+            type: string
+            intents: ["*"]
+            description: "Past UTC hour to check, ISO 8601 such as 2026-10-01T06:00. Returns reports from one hour before to one hour after. Send either when, or both start and end."
+          - name: start
+            type: string
+            intents: ["*"]
+            description: "Window start, a past UTC time in ISO 8601. Requires end. The window may be at most 48 hours long."
+          - name: end
+            type: string
+            intents: ["*"]
+            description: "Window end, a UTC time in ISO 8601, later than start."
+  - path: /healthz
+    external_path: /healthz
+    method: GET
+    description: Liveness check for the miner. Returns {"ok":true}.
+
+input_schema:
+  type: object
+  required: [site]
+  properties:
+    site: { type: string, pattern: "^[A-Za-z0-9]{3,4}$" }
+    when: { type: string, description: "Past UTC hour, ISO 8601" }
+    start: { type: string, description: "Window start, ISO 8601 UTC" }
+    end: { type: string, description: "Window end, ISO 8601 UTC" }
+
+output_schema:
+  type: object
+  properties:
+    site: { type: string }
+    when: { type: [string, "null"] }
+    wind_kmh_milli: { type: [integer, "null"], description: "10 m wind of the report nearest 'when', km/h x 1000" }
+    significant_weather: { type: boolean }
+    summary: { type: string }
+    coverage: { type: string, enum: [complete, partial, none] }
+    report_count: { type: integer }
+    reports: { type: array }
+    source: { type: object }
+
+semantics:
+  signal_mapping:
+    label_field: significant_weather
+    reason_field: summary
+  supported_intents:
+    - WEATHER_FORECAST_VERIFY
+
+errors:
+  message_path: error.message
+  code_path: error.code
+
+on_chain:
+  transform: direct
+  min_price_usdc: 0.01
+  fields:
+    integers:
+      - index: 0
+        name: wind_kmh_milli
+        source_path: wind_kmh_milli
+        multiplier: 1
+      - index: 1
+        name: report_count
+        source_path: report_count
+        multiplier: 1
+    bools:
+      - index: 0
+        name: significant_weather
+        source_path: significant_weather
+        transform_rule: bool_from_eq:true
+    strings:
+      - index: 0
+        name: summary
+        source_path: summary
+  request:
+    - endpoint: observations
+      method: GET
+      query_params:
+        site: { source: strings.0 }
+        when: { source: strings.1, optional: true }
+        start: { source: strings.2, optional: true }
+        end: { source: strings.3, optional: true }

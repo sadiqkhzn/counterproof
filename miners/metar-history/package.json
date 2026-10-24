@@ -1,0 +1,21 @@
+{
+  "name": "delayproof-metar-history",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Telegraph miner: historical airport weather (full METAR) for any station and past time window, from the Iowa Environmental Mesonet archive.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "check:yaml": "node scripts/check-yaml.ts telegraph.yaml"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0",
+    "yaml": "^2.6.0"
+  }
+}
