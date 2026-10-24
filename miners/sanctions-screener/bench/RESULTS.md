@@ -12,7 +12,7 @@
 | Metric | Screener | Exact-match baseline |
 |---|---|---|
 | Listed parties flagged (REVIEW or BLOCK) | 100.0 % (85/85) | 48.2 % (41/85) |
-| Unlisted parties flagged (false positives) | 11.4 % (4/35) | 8.6 % (3/35) |
+| Unlisted parties flagged (false positives) | 2.9 % (1/35) | 8.6 % (3/35) |
 | Full name + date of birth, or identifier, reaching BLOCK | 100.0 % (27/27) | n/a |
 | Same name as a listed person, nothing else known: REVIEW (not CLEAR, not BLOCK) | 100.0 % (3/3) | n/a |
 
@@ -30,14 +30,14 @@
 | entity-exact | listed | 100.0 % (5/5) | 100.0 % (5/5) |
 | entity-variant | listed | 100.0 % (12/12) | 58.3 % (7/12) |
 | identifier | listed | 100.0 % (8/8) | 100.0 % (8/8) |
-| unlisted-company | not-listed | 80.0 % (12/15) | 100.0 % (15/15) |
-| unlisted-person | not-listed | 91.7 % (11/12) | 100.0 % (12/12) |
+| unlisted-company | not-listed | 93.3 % (14/15) | 100.0 % (15/15) |
+| unlisted-person | not-listed | 100.0 % (12/12) | 100.0 % (12/12) |
 | homonym-no-dob | homonym | 100.0 % (3/3) | 0.0 % (0/3) |
 | namesake-contradicted | not-listed | 100.0 % (4/4) | 25.0 % (1/4) |
 | unlisted-identifier | not-listed | 100.0 % (4/4) | 100.0 % (4/4) |
 
 Missed listed parties: none.
 
-False positives: `neg-shell (REVIEW)`, `neg-tata-steel (REVIEW)`, `neg-infosys (REVIEW)`, `neg-ivan-petrov (REVIEW)`.
+False positives: `neg-tata-steel (REVIEW)`.
 
-Latency per screening (in process, 33158 entries): p50 4.1 ms, p95 33.0 ms, max 73.9 ms.
+Latency per screening (in process, 33158 entries): p50 1.4 ms, p95 28.9 ms, max 77.5 ms.

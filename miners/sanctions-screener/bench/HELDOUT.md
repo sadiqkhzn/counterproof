@@ -9,9 +9,8 @@ Seed 20261024. 400 listed people and companies sampled at random; 300 distinct s
 | last word dropped | 87.1 % (278/319) |
 | words reversed | 100.0 % (400/400) |
 
-Synthetic unlisted people flagged: 1.3 % (4/300).
+Synthetic unlisted people flagged: 1.0 % (3/300).
 
 - Rahul Hernandez → FLORES HERNANDEZ, Raul (0.86)
 - Leila Kim → KARIMI, Leila (0.939)
-- Olga Larsen → LARIN, Oleg (0.872)
 - Yuki Zhang → ZHANG, Yu (0.931)

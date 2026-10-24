@@ -2,7 +2,7 @@ import { detectInput } from './detect.ts';
 import type { ScreeningIndex, IndexedName } from './index.ts';
 import { countryName, resolveCountry } from './country.ts';
 import { nameTokens } from './normalize.ts';
-import { jaroWinkler } from './similarity.ts';
+import { jaroWinkler, withinOneEdit } from './similarity.ts';
 import { REGIMES, type IdentifierType, type ListEntry, type Regime, type SubjectType } from './types.ts';
 
 export type Query = {
@@ -62,8 +62,17 @@ function bestSimilarity(token: string, others: string[]): number {
   return best >= THRESHOLDS.tokenSimilarity ? best : 0;
 }
 
+const ANCHOR_MIN_LENGTH = 6;
+
+// A name needs at least one part that is the same word: identical, or one typo away in a word long enough that a
+// single edit is a typo rather than a different word ("budaphoe" for "budaphone", but not "shell" for "shellest").
+function isAnchor(token: string, other: string): boolean {
+  return token === other || (Math.min(token.length, other.length) >= ANCHOR_MIN_LENGTH && withinOneEdit(token, other));
+}
+
 export function nameSimilarity(query: string[], candidate: string[], idf: (t: string) => number): number {
   if (query.length === 0 || candidate.length === 0) return 0;
+  if (!query.some((token) => candidate.some((other) => isAnchor(token, other)))) return 0;
   const coverage = (from: string[], to: string[]) => {
     let weighted = 0;
     let total = 0;

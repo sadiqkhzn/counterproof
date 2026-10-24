@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { foldAscii, nameTokens, skeleton } from '../src/normalize.ts';
-import { jaroWinkler } from '../src/similarity.ts';
+import { jaroWinkler, withinOneEdit } from '../src/similarity.ts';
 import { detectInput } from '../src/detect.ts';
 
 test('folds diacritics and special letters', () => {
@@ -45,4 +45,15 @@ test('detects identifier inputs', () => {
   assert.equal(detectInput('bc1qa5wkgaew2dkv56kfvj49j0av5nml45x9ek9hz6').kind, 'identifier');
   assert.deepEqual(detectInput('IMO 9562233'), { kind: 'identifier', type: 'IMO', value: '9562233', label: 'IMO number' });
   assert.deepEqual(detectInput('  Germain Katanga '), { kind: 'name', value: 'Germain Katanga' });
+});
+
+test('recognises one insertion, deletion, substitution or adjacent swap', () => {
+  assert.equal(withinOneEdit('budaphone', 'budaphoe'), true);
+  assert.equal(withinOneEdit('inteller', 'intller'), true);
+  assert.equal(withinOneEdit('katanga', 'katnaga'), true);
+  assert.equal(withinOneEdit('katanga', 'kotanga'), true);
+  assert.equal(withinOneEdit('katanga', 'katangas'), true);
+  assert.equal(withinOneEdit('shell', 'shellest'), false);
+  assert.equal(withinOneEdit('infosys', 'inforos'), false);
+  assert.equal(withinOneEdit('abc', 'cba'), false);
 });

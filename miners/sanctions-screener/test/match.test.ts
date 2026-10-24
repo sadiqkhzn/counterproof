@@ -77,3 +77,22 @@ test('searching for a person does not block on an entity of the same name', () =
   const r = screen(new ScreeningIndex([entry]), { input: 'Orion Petrov', subjectType: 'individual' });
   assert.notEqual(r.label, 'BLOCK');
 });
+
+const single = (value: string, subjectType: ListEntry['subjectType'] = 'entity'): ListEntry => ({
+  key: `US:${value}`, regime: 'US', sourceId: value, subjectType,
+  names: [{ value, strength: 'primary' }],
+  birthYears: [], birthDates: [], nationalities: [], programmes: [], listedOn: null, identifiers: [], notice: null,
+});
+
+test('a name made only of near-spellings is a different name, not a match', () => {
+  const idx = new ScreeningIndex([single('SHELLEST', 'vessel'), single('INFOROS, OOO'), single('PETROPARS IRAN COMPANY')]);
+  assert.equal(screen(idx, { input: 'Shell plc', subjectType: 'entity' }).label, 'CLEAR');
+  assert.equal(screen(idx, { input: 'Infosys Limited', subjectType: 'entity' }).label, 'CLEAR');
+  assert.equal(screen(idx, { input: 'Ivan Petrov' }).label, 'CLEAR');
+});
+
+test('a single typo in a long name part still matches', () => {
+  const idx = new ScreeningIndex([single('ZAO BUDAPHONE LTD'), single('INTELLER LLC')]);
+  assert.equal(screen(idx, { input: 'Budaphoe', subjectType: 'entity' }).candidates[0]?.matched_name, 'ZAO BUDAPHONE LTD');
+  assert.equal(screen(idx, { input: 'Intller LLC', subjectType: 'entity' }).candidates[0]?.matched_name, 'INTELLER LLC');
+});

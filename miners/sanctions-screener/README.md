@@ -72,8 +72,9 @@ Errors use `{error:{code,message}}`:
    - Honorifics are dropped, as are legal suffixes and stopwords for companies (`LLC`, `ZAO`, `of`, `the`).
    - Arabic article particles are dropped (`al-`, `el`, `ul`, `ad`, `ar`…), and `ibn`/`ben`/`bint` read as `bin`. `Abdul…` splits into `abd` + the rest.
    - Transliteration variants share one form, e.g. Mohamed/Muhammad/Mohammed and Hussein/Husayn.
-2. **Similarity.** Tokens are compared with Jaro-Winkler, and a token counts only at 0.85 or above. The name score weights each token by how rare it is across all listed names (IDF), counting 65 % query-to-listing and 35 % listing-to-query.
-3. **Adjust.**
+2. **Anchor.** At least one name part must be the same word as a listed name part: identical, or one typo (insert, delete, substitute or swap a letter) away in a word of six letters or more. Otherwise the listing is not a candidate, so near-spellings alone (`Shell` vs `SHELLEST`, `Infosys` vs `INFOROS`) are not matches.
+3. **Similarity.** Tokens are compared with Jaro-Winkler, and a token counts only at 0.85 or above. The name score weights each token by how rare it is across all listed names (IDF), counting 65 % query-to-listing and 35 % listing-to-query.
+4. **Adjust.**
 
    | Evidence | Effect |
    |---|---|
@@ -85,7 +86,7 @@ Errors use `{error:{code,message}}`:
    | Searched type differs from the listed type | −0.20 |
    | Weak alias (as flagged by the list itself) | ×0.9 |
 
-4. **Decide.**
+5. **Decide.**
    - `REVIEW` at a score of 0.85.
    - `BLOCK` at 0.97, but only for a non-weak name. A **person** also needs a confirming date of birth or nationality, so a name alone is at most `REVIEW`.
    - Candidates between 0.70 and 0.85 are listed as near-misses.
@@ -106,3 +107,7 @@ Results describe what the official lists contain. They are information for a com
 | Consolidated List | UN Security Council | `scsanctions.un.org` |
 | Consolidated financial sanctions (FSF) | European Commission | `webgate.ec.europa.eu/fsd/fsf` |
 | UK Sanctions List | FCDO (Open Government Licence) | `sanctionslist.fcdo.gov.uk` |
+
+## Accuracy
+
+`npm run bench` runs 123 labelled cases built from the live lists, against an exact-match baseline; results are in [`bench/RESULTS.md`](bench/RESULTS.md). `npm run bench:heldout` checks recall and false positives on a random sample the labelled cases never saw; results are in [`bench/HELDOUT.md`](bench/HELDOUT.md). Any change to the matching rules should report both.
