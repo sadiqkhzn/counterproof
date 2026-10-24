@@ -4,7 +4,7 @@ One page and a small JSON API over [`@counterproof/engine`](../packages/engine):
 
 ```bash
 npm install
-SCREENER_URL=http://localhost:8080 npm start   # the sanctions screener miner must be running
+SCREENER_URL=http://localhost:8080 npm start   # the sanctions screener miner must be running; loads app/.env if present
 npm test
 ```
 
@@ -18,5 +18,7 @@ npm test
 | `CHECKS_PER_MINUTE` | `20` | Checks per client IP per minute |
 
 API: `POST /api/check` `{input, type?, dob?, nationality?}` → `{pack, coverage, company}` · `POST /api/verify` `{pack}` → `{ok, checks}` · `GET /api/status` · `GET /healthz`.
+
+Put `EVM_PRIVATE_KEY` in `app/.env` (gitignored) rather than on the command line. The wallet only needs test USDC: payments are signed authorisations that the x402 facilitator submits, so it needs no ETH for gas.
 
 Screened names are not stored or logged; logs record only the API path, status and timing.
