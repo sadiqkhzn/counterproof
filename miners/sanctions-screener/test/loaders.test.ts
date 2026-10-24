@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadEu } from '../src/loaders/eu.ts';
+import { loadOfac } from '../src/loaders/ofac.ts';
+import { loadUk } from '../src/loaders/uk.ts';
+import { loadUn } from '../src/loaders/un.ts';
+import { fixture } from './helpers.ts';
+
+const ofac = () => loadOfac({ sdn: fixture('ofac_sdn.csv', 'latin1'), alt: fixture('ofac_alt.csv', 'latin1'), comments: fixture('ofac_comments.csv', 'latin1') });
+
+test('OFAC: types, programmes, aliases and date of birth from remarks', () => {
+  const entries = ofac();
+  assert.equal(entries.length, 6);
+  const saddam = entries.find((e) => e.names[0]?.value === 'AL-TIKRITI, Saddam Hussein')!;
+  assert.equal(saddam.subjectType, 'individual');
+  assert.ok(saddam.birthYears.includes(1937));
+  assert.ok(saddam.names.some((n) => n.strength === 'strong'), 'aliases from alt.csv');
+  const markazi = entries.find((e) => e.names[0]?.value === 'BANK MARKAZI JOMHOURI ISLAMI IRAN')!;
+  assert.equal(markazi.subjectType, 'entity');
+  assert.ok(markazi.programmes.length >= 2, 'bracket-joined programmes are split');
+});
+
+test('OFAC: vessels carry IMO numbers', () => {
+  const vessel = ofac().find((e) => e.subjectType === 'vessel')!;
+  assert.ok(vessel.identifiers.some((i) => i.type === 'IMO' && /^\d{7}$/.test(i.value)));
+});
+
+test('OFAC: crypto addresses are read from the overflow comments file', () => {
+  const isis = ofac().find((e) => e.names[0]?.value === 'ISIL KHORASAN')!;
+  const crypto = isis.identifiers.filter((i) => i.type === 'CRYPTO');
+  assert.ok(crypto.some((i) => i.value === 'TVXHp8bMrpRd5HGy3w1yu9f87qwRrMHFp8' && i.label === 'TRX'));
+});
+
+test('UN: names, aliases, exact date of birth, nationality, publication time', () => {
+  const { entries, publishedAt } = loadUn(fixture('un.xml'));
+  assert.match(publishedAt ?? '', /^\d{4}-\d{2}-\d{2}T/);
+  const katanga = entries.find((e) => e.subjectType === 'individual')!;
+  assert.equal(katanga.names[0]?.value, 'GERMAIN KATANGA');
+  assert.deepEqual(katanga.birthDates, ['1978-04-28']);
+  assert.deepEqual(katanga.nationalities, ['democratic republic of the congo']);
+  assert.equal(entries.filter((e) => e.subjectType === 'entity').length, 1);
+});
+
+test('EU: one row per fact is grouped into one entry per entity', () => {
+  const { entries, publishedAt } = loadEu(fixture('eu.csv'));
+  assert.equal(publishedAt, '2026-10-23');
+  const saddam = entries.find((e) => e.sourceId.startsWith('EU.') && e.names.some((n) => n.value.includes('Saddam')))!;
+  assert.equal(saddam.subjectType, 'individual');
+  assert.ok(saddam.names.length >= 1);
+  assert.ok(saddam.birthYears.includes(1937));
+  assert.ok(saddam.notice?.startsWith('http'));
+});
+
+test('UK: report date, ships with IMO, name types in any casing, placeholder dates', () => {
+  const { entries, publishedAt } = loadUk(fixture('uk.csv'));
+  assert.equal(publishedAt, '2026-10-16');
+  const ship = entries.find((e) => e.subjectType === 'vessel')!;
+  assert.ok(ship.identifiers.some((i) => i.type === 'IMO' && i.value === '9562233'));
+  assert.ok(ship.names.some((n) => n.strength === 'primary'));
+  const people = entries.filter((e) => e.subjectType === 'individual');
+  assert.ok(people.length >= 1);
+  assert.ok(people.every((p) => p.birthDates.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))), 'dd/mm placeholders never become dates');
+});

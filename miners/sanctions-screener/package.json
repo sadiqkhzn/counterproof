@@ -1,0 +1,25 @@
+{
+  "name": "counterproof-sanctions-screener",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Telegraph miner for SANCTIONS_SCREENING_MATCH: screens people, companies, vessels and crypto wallets against the US OFAC, UN, EU and UK sanctions lists with explainable fuzzy matching.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "fetch-lists": "node scripts/fetch-lists.ts",
+    "bench": "node bench/run.ts"
+  },
+  "dependencies": {
+    "csv-parse": "^5.6.0",
+    "fast-xml-parser": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0"
+  }
+}
