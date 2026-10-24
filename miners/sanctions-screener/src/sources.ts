@@ -12,10 +12,12 @@ export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 type SourceFile = { name: string; url: string; encoding: 'latin1' | 'utf8' };
 
 export const SOURCES: Record<Regime, SourceFile[]> = {
+  // OFAC's Sanctions List Service, where www.treasury.gov/ofac/downloads/* redirects; skipping that hop avoids
+  // a CDN edge that can stall for minutes on IPv4.
   US: [
-    { name: 'sdn.csv', url: 'https://www.treasury.gov/ofac/downloads/sdn.csv', encoding: 'latin1' },
-    { name: 'alt.csv', url: 'https://www.treasury.gov/ofac/downloads/alt.csv', encoding: 'latin1' },
-    { name: 'sdn_comments.csv', url: 'https://www.treasury.gov/ofac/downloads/sdn_comments.csv', encoding: 'latin1' },
+    { name: 'sdn.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/sdn.csv', encoding: 'latin1' },
+    { name: 'alt.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/alt.csv', encoding: 'latin1' },
+    { name: 'sdn_comments.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/sdn_comments.csv', encoding: 'latin1' },
   ],
   UN: [{ name: 'consolidated.xml', url: 'https://scsanctions.un.org/resources/xml/en/consolidated.xml', encoding: 'utf8' }],
   EU: [{ name: 'fsf.csv', url: 'https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw', encoding: 'utf8' }],
@@ -57,19 +59,40 @@ function lastModifiedDate(header: string | null): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-async function download(file: SourceFile, fetchFn: FetchFn): Promise<{ bytes: Buffer; lastModified: string | null }> {
-  let response: Response;
+const DOWNLOAD_ATTEMPTS = 3;
+
+class RetryableError extends SourceError {}
+
+async function downloadOnce(file: SourceFile, fetchFn: FetchFn): Promise<{ bytes: Buffer; lastModified: string | null }> {
   try {
-    response = await fetchFn(file.url, {
+    const response = await fetchFn(file.url, {
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
       headers: { 'User-Agent': 'counterproof-sanctions-screener/0.1' },
       redirect: 'follow',
     });
+    if (!response.ok) {
+      const message = `${file.url}: HTTP ${response.status}`;
+      throw response.status === 429 || response.status >= 500 ? new RetryableError(message) : new SourceError(message);
+    }
+    // Reading the body is inside the try: large lists can be cut off mid-stream.
+    return { bytes: Buffer.from(await response.arrayBuffer()), lastModified: lastModifiedDate(response.headers.get('last-modified')) };
   } catch (error) {
-    throw new SourceError(`${file.url}: ${(error as Error).message}`);
+    if (error instanceof SourceError) throw error;
+    const cause = (error as Error & { cause?: { code?: string } }).cause?.code;
+    throw new RetryableError(`${file.url}: ${(error as Error).message}${cause ? ` (${cause})` : ''}`);
   }
-  if (!response.ok) throw new SourceError(`${file.url}: HTTP ${response.status}`);
-  return { bytes: Buffer.from(await response.arrayBuffer()), lastModified: lastModifiedDate(response.headers.get('last-modified')) };
+}
+
+async function download(file: SourceFile, fetchFn: FetchFn, retryDelayMs: number): Promise<{ bytes: Buffer; lastModified: string | null }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadOnce(file, fetchFn);
+    } catch (error) {
+      if (!(error instanceof RetryableError) || attempt >= DOWNLOAD_ATTEMPTS) throw error;
+      console.error(`Retrying ${file.name} (attempt ${attempt + 1} of ${DOWNLOAD_ATTEMPTS}): ${error.message}`);
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+    }
+  }
 }
 
 export type LoadedRegime = { status: RegimeStatus; entries: ListEntry[] };
@@ -78,11 +101,13 @@ export class ListStore {
   private readonly dataDir: string;
   private readonly fetchFn: FetchFn;
   private readonly maxAgeMs: number;
+  private readonly retryDelayMs: number;
 
-  constructor(options: { dataDir: string; fetchFn?: FetchFn; maxAgeMs?: number }) {
+  constructor(options: { dataDir: string; fetchFn?: FetchFn; maxAgeMs?: number; retryDelayMs?: number }) {
     this.dataDir = options.dataDir;
     this.fetchFn = options.fetchFn ?? fetch;
     this.maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+    this.retryDelayMs = options.retryDelayMs ?? 5_000;
   }
 
   private dir(regime: Regime): string {
@@ -106,7 +131,7 @@ export class ListStore {
     const raw: Record<string, Buffer> = {};
     let lastModified: string | null = null;
     for (const file of SOURCES[regime]) {
-      const { bytes, lastModified: lm } = await download(file, this.fetchFn);
+      const { bytes, lastModified: lm } = await download(file, this.fetchFn, this.retryDelayMs);
       hash.update(bytes);
       raw[file.name] = bytes;
       texts[file.name] = bytes.toString(file.encoding);

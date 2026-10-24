@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ListStore, SourceError } from '../src/sources.ts';
+import { ListStore, SOURCES, SourceError } from '../src/sources.ts';
 import { fixture } from './helpers.ts';
 
 const UN_XML = fixture('un.xml');
@@ -27,7 +27,7 @@ async function withStore<T>(run: (dir: string) => Promise<T>): Promise<T> {
 test('downloads a list, records its hash and publication date, and caches it', () =>
   withStore(async (dir) => {
     const { fn, calls } = fakeFetch(() => new Response(UN_XML, { status: 200 }));
-    const store = new ListStore({ dataDir: dir, fetchFn: fn });
+    const store = new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0 });
     const first = await store.load('UN', NOW);
     assert.equal(first.status.sha256, createHash('sha256').update(Buffer.from(UN_XML)).digest('hex'));
     assert.match(first.status.publishedAt ?? '', /^\d{4}-/);
@@ -44,7 +44,7 @@ test('keeps serving the last good list when a refresh fails', () =>
   withStore(async (dir) => {
     let up = true;
     const { fn } = fakeFetch(() => (up ? new Response(UN_XML) : new Response('down', { status: 503 })));
-    const store = new ListStore({ dataDir: dir, fetchFn: fn, maxAgeMs: 1000 });
+    const store = new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0, maxAgeMs: 1000 });
     await store.load('UN', NOW);
     up = false;
     const later = await store.load('UN', new Date(NOW.getTime() + 10_000));
@@ -55,12 +55,48 @@ test('keeps serving the last good list when a refresh fails', () =>
 test('fails clearly when there is no list at all', () =>
   withStore(async (dir) => {
     const { fn } = fakeFetch(() => new Response('down', { status: 503 }));
-    await assert.rejects(new ListStore({ dataDir: dir, fetchFn: fn }).load('UN', NOW), SourceError);
+    await assert.rejects(new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0 }).load('UN', NOW), SourceError);
   }));
 
 test('rejects a download that parses to zero entries', () =>
   withStore(async (dir) => {
     const empty = '<CONSOLIDATED_LIST dateGenerated="2026-10-22T00:00:00Z"><INDIVIDUALS/><ENTITIES/></CONSOLIDATED_LIST>';
     const { fn } = fakeFetch(() => new Response(empty));
-    await assert.rejects(new ListStore({ dataDir: dir, fetchFn: fn }).load('UN', NOW), /zero entries/);
+    await assert.rejects(new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0 }).load('UN', NOW), /zero entries/);
   }));
+
+test('retries a dropped connection or server error, then succeeds', () =>
+  withStore(async (dir) => {
+    const replies = [
+      () => Promise.reject(new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } })),
+      () => Promise.resolve(new Response('busy', { status: 503 })),
+      () => Promise.resolve(new Response(UN_XML)),
+    ];
+    let calls = 0;
+    const store = new ListStore({ dataDir: dir, fetchFn: () => replies[calls++]!(), retryDelayMs: 0 });
+    const loaded = await store.load('UN', NOW);
+    assert.equal(calls, 3);
+    assert.equal(loaded.entries.length, 2);
+  }));
+
+test('gives up after three attempts and names the cause', () =>
+  withStore(async (dir) => {
+    let calls = 0;
+    const fn = () => {
+      calls += 1;
+      return Promise.reject(new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } }));
+    };
+    await assert.rejects(new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0 }).load('UN', NOW), /fetch failed \(UND_ERR_SOCKET\)/);
+    assert.equal(calls, 3);
+  }));
+
+test('does not retry a client error such as 404', () =>
+  withStore(async (dir) => {
+    const { fn, calls } = fakeFetch(() => new Response('gone', { status: 404 }));
+    await assert.rejects(new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0 }).load('UN', NOW), /HTTP 404/);
+    assert.equal(calls.length, 1);
+  }));
+
+test('downloads OFAC files from the Sanctions List Service directly', () => {
+  for (const file of SOURCES.US) assert.match(file.url, /^https:\/\/sanctionslistservice\.ofac\.treas\.gov\/api\/publicationpreview\/exports\//);
+});
