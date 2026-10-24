@@ -1,0 +1,82 @@
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createHandler } from '../src/http.ts';
+import { ScreeningService } from '../src/service.ts';
+import type { RegimeStatus } from '../src/sources.ts';
+import { REGIMES, type Regime } from '../src/types.ts';
+import { loadAllFixtures } from './helpers.ts';
+
+const status = (regime: Regime): RegimeStatus => ({
+  regime,
+  fetchedAt: '2026-10-24T08:00:00.000Z',
+  publishedAt: '2026-10-23T00:00:00.000Z',
+  sha256: regime.toLowerCase().repeat(16),
+  sourceUrls: [],
+  entryCount: 1,
+  stale: false,
+});
+
+const entries = loadAllFixtures();
+let current: ScreeningService | null = null;
+const server = createServer((req, res) => void createHandler(() => current)(req, res));
+await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+after(() => server.close());
+
+const getJson = async (path: string, init?: RequestInit) => {
+  const res = await fetch(`${base}${path}`, init);
+  return { status: res.status, body: (await res.json()) as any };
+};
+const post = (body: string, contentType = 'application/json') =>
+  getJson('/screen', { method: 'POST', headers: { 'Content-Type': contentType }, body });
+
+test('returns 503 until the lists are loaded', async () => {
+  current = null;
+  const { status: code, body } = await getJson('/screen?q=x');
+  assert.equal(code, 503);
+  assert.equal(body.error.code, 'LISTS_LOADING');
+});
+
+test('GET /screen returns the verdict with list provenance', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  const { status: code, body } = await getJson(`/screen?q=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
+  assert.equal(code, 200);
+  assert.equal(body.label, 'BLOCK');
+  assert.equal(body.regimes.UN, 'match');
+  assert.deepEqual(body.lists.map((l: any) => l.regime), ['US', 'UN', 'EU', 'UK']);
+  assert.equal(body.lists[0].sha256, 'us'.repeat(16));
+  assert.match(body.screened_at, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test('POST /screen accepts a JSON body', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  const { status: code, body } = await post(JSON.stringify({ q: 'IMO 9562233' }));
+  assert.equal(code, 200);
+  assert.equal(body.input.detected_as, 'IMO number');
+  assert.equal(body.regimes.UK, 'match');
+});
+
+test('a list that failed to load is reported as unavailable, never clear', async () => {
+  current = new ScreeningService(
+    entries.filter((e) => e.regime !== 'UK'),
+    REGIMES.filter((r) => r !== 'UK').map(status),
+  );
+  const { body } = await getJson('/screen?q=Deutsche%20Bank%20AG&type=entity');
+  assert.equal(body.label, 'CLEAR');
+  assert.equal(body.regimes.UK, 'unavailable');
+  assert.match(body.summary, /Not checked: the UK list was unavailable\./);
+});
+
+test('rejects bad requests with clear status codes', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  assert.equal((await getJson('/screen')).body.error.code, 'MISSING_INPUT');
+  assert.equal((await getJson('/screen?q=x&type=company')).status, 400);
+  assert.equal((await post('{not json')).body.error.code, 'INVALID_JSON');
+  assert.equal((await post('[1]')).body.error.code, 'INVALID_JSON');
+  assert.equal((await post('q=x', 'application/x-www-form-urlencoded')).status, 415);
+  assert.equal((await post(JSON.stringify({ q: 'x'.repeat(20_000) }))).status, 413);
+  assert.equal((await getJson('/nope')).status, 404);
+  assert.equal((await getJson('/screen', { method: 'DELETE' })).status, 404);
+});

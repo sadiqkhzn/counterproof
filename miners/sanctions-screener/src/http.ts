@@ -1,0 +1,56 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { InputError } from './request.ts';
+import type { ScreeningService } from './service.ts';
+
+const MAX_BODY_BYTES = 10_000;
+
+export function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!(req.headers['content-type'] ?? '').includes('application/json')) {
+    throw new InputError('UNSUPPORTED_MEDIA_TYPE', 'POST /screen expects Content-Type: application/json');
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new InputError('BODY_TOO_LARGE', `request body is limited to ${MAX_BODY_BYTES} bytes`);
+    chunks.push(chunk as Buffer);
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new InputError('INVALID_JSON', 'request body is not valid JSON');
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new InputError('INVALID_JSON', 'request body must be a JSON object');
+  return body as Record<string, unknown>;
+}
+
+export function createHandler(getService: () => ScreeningService | null) {
+  return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+
+    if (url.pathname === '/screen' && (req.method === 'GET' || req.method === 'POST')) {
+      const service = getService();
+      if (!service) {
+        send(res, 503, { error: { code: 'LISTS_LOADING', message: 'Sanctions lists are still loading; retry shortly' } });
+        return;
+      }
+      try {
+        const raw = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await readJson(req);
+        send(res, 200, service.screen(raw));
+      } catch (error) {
+        if (!(error instanceof InputError)) throw error;
+        const status = error.code === 'BODY_TOO_LARGE' ? 413 : error.code === 'UNSUPPORTED_MEDIA_TYPE' ? 415 : 400;
+        send(res, status, { error: { code: error.code, message: error.message } });
+      }
+      return;
+    }
+
+    send(res, 404, { error: { code: 'NOT_FOUND', message: 'Use GET or POST /screen' } });
+  };
+}
