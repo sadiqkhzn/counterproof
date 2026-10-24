@@ -14,6 +14,12 @@ export class ServiceHolder {
     this.store = store;
   }
 
+  // True while any list is missing or only an old copy is loaded, so the caller should try again soon.
+  get incomplete(): boolean {
+    const service = this.current;
+    return !service || service.missingRegimes.length > 0 || service.lists.some((l) => l.stale);
+  }
+
   refresh(now: Date = new Date()): Promise<RefreshOutcome> {
     this.inFlight ??= this.rebuild(now).finally(() => {
       this.inFlight = null;

@@ -6,6 +6,7 @@ import { ListStore } from './sources.ts';
 const PORT = Number(process.env.PORT ?? 8080);
 const DATA_DIR = process.env.DATA_DIR ?? 'data';
 const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 6);
+const RETRY_MINUTES = Number(process.env.RETRY_MINUTES ?? 10);
 
 // Snapshots older than the refresh interval are re-downloaded; the lists publish at most a few times a day.
 const holder = new ServiceHolder(new ListStore({ dataDir: DATA_DIR, maxAgeMs: REFRESH_HOURS * 60 * 60 * 1000 }));
@@ -40,6 +41,14 @@ if (!holder.current) {
   console.error('No sanctions list could be loaded; exiting');
   process.exit(1);
 }
-setInterval(() => {
-  refresh().catch((error: unknown) => console.error('List refresh failed', error));
-}, REFRESH_HOURS * 60 * 60 * 1000).unref();
+// Refresh every REFRESH_HOURS, or every RETRY_MINUTES while a list is missing or stale.
+function scheduleNext(): void {
+  const delayMs = holder.incomplete ? RETRY_MINUTES * 60 * 1000 : REFRESH_HOURS * 60 * 60 * 1000;
+  if (holder.incomplete) console.error(`Some lists are missing or stale; retrying in ${RETRY_MINUTES} min`);
+  setTimeout(() => {
+    refresh()
+      .catch((error: unknown) => console.error('List refresh failed', error))
+      .finally(scheduleNext);
+  }, delayMs).unref();
+}
+scheduleNext();

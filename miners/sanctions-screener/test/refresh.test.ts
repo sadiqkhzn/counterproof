@@ -61,3 +61,25 @@ test('concurrent refreshes share one download', async () => {
   await holder.refresh(NOW);
   assert.equal(store.calls, 2, 'a later refresh downloads again');
 });
+
+test('reports itself incomplete until all four fresh lists are loaded', async () => {
+  const holder = new ServiceHolder(fakeStore([['UN', 'EU', 'UK'], ['US', 'UN', 'EU', 'UK']]));
+  assert.equal(holder.incomplete, true, 'nothing loaded yet');
+  await holder.refresh(NOW);
+  assert.equal(holder.incomplete, true, 'US missing');
+  await holder.refresh(NOW);
+  assert.equal(holder.incomplete, false);
+});
+
+test('a stale list counts as incomplete', async () => {
+  const store = {
+    loadAll: async () => {
+      const loaded = loadedFor(['US', 'UN', 'EU', 'UK']);
+      loaded[0]!.status.stale = true;
+      return { loaded, failures: [] };
+    },
+  };
+  const holder = new ServiceHolder(store);
+  await holder.refresh(NOW);
+  assert.equal(holder.incomplete, true);
+});
