@@ -105,3 +105,30 @@ test('an LEI published by OFAC blocks on the US list', () => {
   assert.equal(r.candidates[0]!.matched_on, 'LEI');
   assert.deepEqual(r.regimes, { US: 'match', UN: 'clear', EU: 'clear', UK: 'clear' });
 });
+
+const listing = (regime: ListEntry['regime'], id: string, subjectType: ListEntry['subjectType'], name: string, extra: Partial<ListEntry> = {}): ListEntry => ({
+  key: `${regime}:${id}`, regime, sourceId: id, subjectType,
+  names: [{ value: name, strength: 'primary' }],
+  birthYears: [], birthDates: [], nationalities: [], programmes: [], listedOn: null, identifiers: [], notice: null, ...extra,
+});
+
+test('an identifier hit also finds the same company listed by name on other lists', () => {
+  const idx = new ScreeningIndex([
+    listing('US', '1', 'entity', 'ACME HOLDINGS PUBLIC JOINT STOCK COMPANY', { identifiers: [{ type: 'LEI', value: '253400V1H6ART1UQ0N98' }] }),
+    listing('UK', '2', 'entity', 'Acme Holdings Public Joint Stock Company'),
+    listing('EU', '3', 'entity', 'Acme Trading GmbH'),
+  ]);
+  const r = screen(idx, { input: '253400V1H6ART1UQ0N98' });
+  assert.deepEqual(r.regimes, { US: 'match', UN: 'clear', EU: 'clear', UK: 'match' });
+  const uk = r.candidates.find((c) => c.regime === 'UK')!;
+  assert.match(uk.reasons[0]!, /same entity as the US listing matched by LEI, found here by name/);
+});
+
+test('a wallet owner is found on another list only when the birth year agrees', () => {
+  const owner = listing('US', '10', 'individual', 'PETROV, Oleg Ivanovich', { birthYears: [1971], identifiers: [{ type: 'CRYPTO', value: '0x098b716b8aaf21512996dc57eb0615e2383e2f96' }] });
+  const sameYear = listing('UK', '11', 'individual', 'Oleg Ivanovich PETROV', { birthYears: [1971] });
+  const otherYear = listing('EU', '12', 'individual', 'Oleg Ivanovich Petrov', { birthYears: [1990] });
+  const r = screen(new ScreeningIndex([owner, sameYear, otherYear]), { input: '0x098b716b8aaf21512996dc57eb0615e2383e2f96' });
+  assert.equal(r.regimes.UK, 'match');
+  assert.equal(r.regimes.EU, 'clear', 'a namesake born in 1990 is a different person');
+});

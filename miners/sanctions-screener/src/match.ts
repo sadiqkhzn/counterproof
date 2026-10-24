@@ -168,7 +168,8 @@ function scoreName(match: IndexedName, nameScore: number, query: Query): Candida
 }
 
 function screenIdentifier(index: ScreeningIndex, type: IdentifierType, value: string, label: string): Candidate[] {
-  return index.byId(type, value).map((entry) => ({
+  const entries = index.byId(type, value);
+  const direct = entries.map((entry) => ({
     ...baseCandidate(entry),
     matched_name: entry.names[0]?.value ?? null,
     matched_on: type,
@@ -177,6 +178,34 @@ function screenIdentifier(index: ScreeningIndex, type: IdentifierType, value: st
     verdict: 'BLOCK' as const,
     reasons: [`${label} ${value} appears verbatim on the ${entry.regime} list`],
   }));
+  return [...direct, ...sameSubjectElsewhere(index, entries, label)];
+}
+
+const MAX_NAMES_PER_SUBJECT = 5;
+
+// An identifier names one subject exactly, but each list publishes different identifiers: OFAC gives VTB Bank's LEI,
+// the UK and EU list it by name only. Screen the matched subject's own names (with its date of birth and nationality
+// when the listing gives exactly one) on the lists that did not match, so those are not reported as clear.
+function sameSubjectElsewhere(index: ScreeningIndex, matched: ListEntry[], label: string): Candidate[] {
+  const covered = new Set<Regime>(matched.map((e) => e.regime));
+  const found = new Map<string, Candidate>();
+  for (const entry of matched) {
+    const birthYear = entry.birthYears.length === 1 ? entry.birthYears[0]! : null;
+    const nationality = entry.nationalities.length === 1 ? entry.nationalities[0]! : null;
+    for (const { value } of entry.names.filter((n) => n.strength !== 'weak').slice(0, MAX_NAMES_PER_SUBJECT)) {
+      const query: Query = { input: value, subjectType: entry.subjectType, birthYear, nationality };
+      for (const candidate of screenName(index, query, value).hits) {
+        if (covered.has(candidate.regime) || candidate.verdict !== 'BLOCK') continue;
+        const previous = found.get(candidate.key);
+        if (previous && previous.score >= candidate.score) continue;
+        found.set(candidate.key, {
+          ...candidate,
+          reasons: [`same ${entry.subjectType} as the ${entry.regime} listing matched by ${label}, found here by name`, ...candidate.reasons],
+        });
+      }
+    }
+  }
+  return [...found.values()];
 }
 
 function screenName(index: ScreeningIndex, query: Query, value: string): { hits: Candidate[]; nearMisses: Candidate[] } {
