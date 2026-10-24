@@ -44,6 +44,7 @@ test('GET /screen returns the verdict with list provenance', async () => {
   const { status: code, body } = await getJson(`/screen?q=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
   assert.equal(code, 200);
   assert.equal(body.label, 'BLOCK');
+  assert.equal(body.is_match, true);
   assert.equal(body.regimes.UN, 'match');
   assert.deepEqual(body.lists.map((l: any) => l.regime), ['US', 'UN', 'EU', 'UK']);
   assert.equal(body.lists[0].sha256, 'us'.repeat(16));
@@ -65,6 +66,7 @@ test('a list that failed to load is reported as unavailable, never clear', async
   );
   const { body } = await getJson('/screen?q=Deutsche%20Bank%20AG&type=entity');
   assert.equal(body.label, 'CLEAR');
+  assert.equal(body.is_match, false);
   assert.equal(body.regimes.UK, 'unavailable');
   assert.match(body.summary, /Not checked: the UK list was unavailable\./);
 });

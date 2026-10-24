@@ -15,6 +15,7 @@ export type ListProvenance = {
 
 export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
   regimes: Record<Regime, ScreeningResult['regimes'][Regime] | 'unavailable'>;
+  is_match: boolean;
   screened_at: string;
   lists: ListProvenance[];
 };
@@ -53,6 +54,6 @@ export class ScreeningService {
     for (const regime of missing) regimes[regime] = 'unavailable';
     const summary =
       missing.length > 0 ? `${result.summary} Not checked: the ${missing.join(', ')} list${missing.length > 1 ? 's were' : ' was'} unavailable.` : result.summary;
-    return { ...result, regimes, summary, screened_at: now.toISOString(), lists: this.lists };
+    return { ...result, regimes, summary, is_match: result.label === 'BLOCK', screened_at: now.toISOString(), lists: this.lists };
   }
 }
