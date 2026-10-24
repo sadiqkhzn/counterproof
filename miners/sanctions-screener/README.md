@@ -1,0 +1,108 @@
+# Counterproof Sanctions Screener — Telegraph miner
+
+Serves the `SANCTIONS_SCREENING_MATCH` intent: **is this person, company, ship or crypto wallet on a government sanctions list?**
+
+One request checks four official lists at once: **US OFAC SDN**, **UN Security Council consolidated**, **EU consolidated financial sanctions** and **UK FCDO**. A response gives:
+- a `CLEAR` / `REVIEW` / `BLOCK` label;
+- the result per list;
+- the reasons behind every candidate;
+- the near-misses it rejected and why;
+- the published date and SHA-256 of each list version it checked, so any answer can be reproduced later.
+
+## Run
+
+Requires Node.js 22.18 or newer. Node runs the TypeScript directly.
+
+```bash
+npm install
+npm run fetch-lists  # download all four lists into ./data and print their hashes (~1–2 min)
+npm start            # listens on :8080 (PORT to change); downloads lists itself if ./data is empty
+npm test             # unit and HTTP tests on small slices of the real list files
+npm run typecheck
+npm run check:yaml   # checks telegraph.yaml against the documented schema rules + live canonical intents
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8080` | HTTP port |
+| `DATA_DIR` | `data` | Where list snapshots are stored; keep it on a volume |
+| `REFRESH_HOURS` | `6` | How often to check for new list versions |
+| `RETRY_MINUTES` | `10` | Retry interval while any list is missing or stale |
+
+Docker: `docker build -t sanctions-screener . && docker run -p 8080:8080 -v screener-data:/app/data sanctions-screener`.
+
+## API
+
+`GET /screen?q=Germain%20Katanga&dob=1978-04-28`, or `POST /screen` with `{"q": "...", "type": "...", "dob": "...", "nationality": "..."}`.
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `q` | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), or an EVM, TRON or Bitcoin address. At most 200 characters |
+| `type` | no | `individual`, `entity`, `vessel` or `aircraft` |
+| `dob` | no | `YYYY-MM-DD` or `YYYY`, for a person |
+| `nationality` | no | Country name in English, e.g. `Iraq`, `Russian Federation` |
+
+Key response fields:
+
+| Field | Meaning |
+|---|---|
+| `label` | `BLOCK` (confirmed listing), `REVIEW` (possible match, needs a human), `CLEAR` |
+| `is_match` | `true` only for `BLOCK` |
+| `confidence` | Score of the top candidate; for `CLEAR`, 1 minus the closest near-miss |
+| `regimes` | Per list: `match`, `possible`, `clear` or `unavailable` |
+| `candidates[]` | Matched name or identifier, list, programmes, listing date, official notice link, score and `reasons[]` |
+| `near_misses[]` | Up to five names that came close, with the reason each was rejected |
+| `lists[]` | `published_at`, `fetched_at`, `sha256` and `entries` of every list version used |
+
+`GET /lists` shows the loaded list versions and any `unavailable` list. `GET /healthz` returns `200 {"ok":true}` once lists are loaded, and `503` before that.
+
+Errors use `{error:{code,message}}`:
+- `400` for bad input: `MISSING_INPUT`, `INPUT_TOO_LONG`, `INVALID_INPUT`, `INVALID_TYPE`, `INVALID_DOB`, `INVALID_NATIONALITY`, `INVALID_JSON`.
+- `413` and `415` for an oversized or non-JSON body.
+- `503` `LISTS_LOADING` before the first load.
+- `503` `LISTS_INCOMPLETE` when a result would be `CLEAR` but a list is not loaded. A clear answer is a claim about every list, so it is never given for a list that was not checked.
+
+## How matching works (fixed, published)
+
+**Identifiers.** A `q` that is an EVM, TRON or Bitcoin address or a 7-digit IMO number is matched exactly against the identifiers published on the lists (including OFAC's remarks overflow file). An identifier match is `BLOCK`. Any other `q`, including a passport or registration number, is screened as a name.
+
+**Names.**
+1. **Normalise.**
+   - Diacritics are folded.
+   - Honorifics are dropped, as are legal suffixes and stopwords for companies (`LLC`, `ZAO`, `of`, `the`).
+   - Arabic article particles are dropped (`al-`, `el`, `ul`, `ad`, `ar`…), and `ibn`/`ben`/`bint` read as `bin`. `Abdul…` splits into `abd` + the rest.
+   - Transliteration variants share one form, e.g. Mohamed/Muhammad/Mohammed and Hussein/Husayn.
+2. **Similarity.** Tokens are compared with Jaro-Winkler, and a token counts only at 0.85 or above. The name score weights each token by how rare it is across all listed names (IDF), counting 65 % query-to-listing and 35 % listing-to-query.
+3. **Adjust.**
+
+   | Evidence | Effect |
+   |---|---|
+   | Exact date of birth matches | +0.05, confirms |
+   | Birth year within one year | +0.03, confirms |
+   | Nationality matches | +0.03, confirms |
+   | Birth year contradicts | −0.25 |
+   | Nationality contradicts | −0.10 |
+   | Searched type differs from the listed type | −0.20 |
+   | Weak alias (as flagged by the list itself) | ×0.9 |
+
+4. **Decide.**
+   - `REVIEW` at a score of 0.85.
+   - `BLOCK` at 0.97, but only for a non-weak name. A **person** also needs a confirming date of birth or nationality, so a name alone is at most `REVIEW`.
+   - Candidates between 0.70 and 0.85 are listed as near-misses.
+
+Results describe what the official lists contain. They are information for a compliance decision, not legal clearance, and they do not cover politically exposed persons, adverse media or ownership by sanctioned parties.
+
+## Telegraph registration (from 1 Nov 2026)
+
+1. Deploy the `Dockerfile` with a volume at `/app/data`, then set `base_url` in `telegraph.yaml`.
+2. `npm run check:yaml`, then validate in the developer console at <https://integrate.telegraphprotocol.com>. The documented `POST /api/validate` returned 404 on 24 Oct 2026, so use the web console.
+3. Register with the burner wallet, using provisional id 731002; confirm it is still free first.
+
+## Data sources
+
+| List | Publisher | Source |
+|---|---|---|
+| SDN, alternate names, remarks overflow | US Treasury OFAC (public domain) | `sanctionslistservice.ofac.treas.gov` |
+| Consolidated List | UN Security Council | `scsanctions.un.org` |
+| Consolidated financial sanctions (FSF) | European Commission | `webgate.ec.europa.eu/fsd/fsf` |
+| UK Sanctions List | FCDO (Open Government Licence) | `sanctionslist.fcdo.gov.uk` |
