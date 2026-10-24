@@ -1,0 +1,36 @@
+import { ScreeningService } from './service.ts';
+import type { ListStore } from './sources.ts';
+import type { Regime } from './types.ts';
+
+export type RefreshOutcome = { updated: boolean; failures: { regime: Regime; error: string }[] };
+
+// Holds the live service and swaps in a rebuilt one after each refresh, so requests never see a half-built index.
+export class ServiceHolder {
+  current: ScreeningService | null = null;
+  private readonly store: Pick<ListStore, 'loadAll'>;
+  private inFlight: Promise<RefreshOutcome> | null = null;
+
+  constructor(store: Pick<ListStore, 'loadAll'>) {
+    this.store = store;
+  }
+
+  refresh(now: Date = new Date()): Promise<RefreshOutcome> {
+    this.inFlight ??= this.rebuild(now).finally(() => {
+      this.inFlight = null;
+    });
+    return this.inFlight;
+  }
+
+  private async rebuild(now: Date): Promise<RefreshOutcome> {
+    const { loaded, failures } = await this.store.loadAll(now);
+    // Never replace a working service with one that checks fewer lists.
+    const previous = this.current?.lists.length ?? 0;
+    if (loaded.length === 0 || loaded.length < previous) return { updated: false, failures };
+    this.current = new ScreeningService(
+      loaded.flatMap((l) => l.entries),
+      loaded.map((l) => l.status),
+      now,
+    );
+    return { updated: true, failures };
+  }
+}

@@ -69,6 +69,25 @@ test('a list that failed to load is reported as unavailable, never clear', async
   assert.match(body.summary, /Not checked: the UK list was unavailable\./);
 });
 
+test('healthz reports readiness', async () => {
+  current = null;
+  assert.deepEqual(await getJson('/healthz'), { status: 503, body: { ok: false } });
+  current = new ScreeningService(entries, REGIMES.map(status));
+  assert.deepEqual(await getJson('/healthz'), { status: 200, body: { ok: true } });
+});
+
+test('GET /lists shows each snapshot and which lists are unavailable', async () => {
+  current = null;
+  assert.equal((await getJson('/lists')).status, 503);
+  current = new ScreeningService(entries, ['US', 'UN', 'EU'].map((r) => status(r as Regime)), new Date('2026-10-24T08:30:00Z'));
+  const { status: code, body } = await getJson('/lists');
+  assert.equal(code, 200);
+  assert.equal(body.loaded_at, '2026-10-24T08:30:00.000Z');
+  assert.deepEqual(body.lists.map((l: any) => l.regime), ['US', 'UN', 'EU']);
+  assert.deepEqual(body.unavailable, ['UK']);
+  assert.deepEqual(Object.keys(body.lists[0]).sort(), ['entries', 'fetched_at', 'published_at', 'regime', 'sha256', 'stale']);
+});
+
 test('rejects bad requests with clear status codes', async () => {
   current = new ScreeningService(entries, REGIMES.map(status));
   assert.equal((await getJson('/screen')).body.error.code, 'MISSING_INPUT');

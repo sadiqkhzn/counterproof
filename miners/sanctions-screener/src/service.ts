@@ -33,10 +33,12 @@ function provenance(status: RegimeStatus): ListProvenance {
 export class ScreeningService {
   private readonly index: ScreeningIndex;
   readonly lists: ListProvenance[];
+  readonly loadedAt: string;
 
-  constructor(entries: ListEntry[], statuses: RegimeStatus[]) {
+  constructor(entries: ListEntry[], statuses: RegimeStatus[], loadedAt: Date = new Date()) {
     this.index = new ScreeningIndex(entries);
     this.lists = REGIMES.flatMap((regime) => statuses.filter((s) => s.regime === regime).map(provenance));
+    this.loadedAt = loadedAt.toISOString();
   }
 
   get missingRegimes(): Regime[] {

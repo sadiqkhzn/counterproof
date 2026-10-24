@@ -1,13 +1,15 @@
 import { createServer } from 'node:http';
 import { createHandler, send } from './http.ts';
-import { ScreeningService } from './service.ts';
+import { ServiceHolder } from './refresh.ts';
 import { ListStore } from './sources.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
 const DATA_DIR = process.env.DATA_DIR ?? 'data';
+const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 6);
 
-let service: ScreeningService | null = null;
-const handle = createHandler(() => service);
+// Snapshots older than the refresh interval are re-downloaded; the lists publish at most a few times a day.
+const holder = new ServiceHolder(new ListStore({ dataDir: DATA_DIR, maxAgeMs: REFRESH_HOURS * 60 * 60 * 1000 }));
+const handle = createHandler(() => holder.current);
 
 createServer((req, res) => {
   const started = Date.now();
@@ -25,14 +27,19 @@ createServer((req, res) => {
   console.log(`sanctions-screener miner listening on :${PORT}`);
 });
 
-const { loaded, failures } = await new ListStore({ dataDir: DATA_DIR }).loadAll();
-for (const failure of failures) console.error(`Could not load the ${failure.regime} list:`, failure.error);
-if (loaded.length === 0) {
+async function refresh(): Promise<void> {
+  const { updated, failures } = await holder.refresh();
+  for (const failure of failures) console.error(`Could not load the ${failure.regime} list:`, failure.error);
+  const lists = holder.current?.lists ?? [];
+  if (updated) console.log(`Screening against ${lists.map((l) => `${l.regime} (${l.entries}${l.stale ? ', stale' : ''})`).join(', ')}`);
+  else console.error('Refresh did not produce a complete set of lists; keeping the previous one');
+}
+
+await refresh().catch((error: unknown) => console.error('Initial list load failed', error));
+if (!holder.current) {
   console.error('No sanctions list could be loaded; exiting');
   process.exit(1);
 }
-service = new ScreeningService(
-  loaded.flatMap((l) => l.entries),
-  loaded.map((l) => l.status),
-);
-console.log(`Screening against ${loaded.map((l) => `${l.status.regime} (${l.status.entryCount})`).join(', ')}`);
+setInterval(() => {
+  refresh().catch((error: unknown) => console.error('List refresh failed', error));
+}, REFRESH_HOURS * 60 * 60 * 1000).unref();

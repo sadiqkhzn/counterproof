@@ -34,6 +34,23 @@ export function createHandler(getService: () => ScreeningService | null) {
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
 
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      // Not ready until the lists are loaded, so callers are not routed to a miner that can only answer 503.
+      const ready = getService() !== null;
+      send(res, ready ? 200 : 503, { ok: ready });
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/lists') {
+      const service = getService();
+      if (!service) {
+        send(res, 503, { error: { code: 'LISTS_LOADING', message: 'Sanctions lists are still loading; retry shortly' } });
+        return;
+      }
+      send(res, 200, { loaded_at: service.loadedAt, lists: service.lists, unavailable: service.missingRegimes });
+      return;
+    }
+
     if (url.pathname === '/screen' && (req.method === 'GET' || req.method === 'POST')) {
       const service = getService();
       if (!service) {
@@ -51,6 +68,6 @@ export function createHandler(getService: () => ScreeningService | null) {
       return;
     }
 
-    send(res, 404, { error: { code: 'NOT_FOUND', message: 'Use GET or POST /screen' } });
+    send(res, 404, { error: { code: 'NOT_FOUND', message: 'Use GET or POST /screen, GET /lists or GET /healthz' } });
   };
 }
