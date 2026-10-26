@@ -45,6 +45,11 @@ export type RegimeStatus = SnapshotMeta & { stale: boolean };
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+// Roughly a quarter of each list's size in October 2026 (US 19 471, UN 1 007, EU 6 269, UK 6 423).
+export const MIN_ENTRIES: Record<Regime, number> = { US: 4_000, UN: 250, EU: 1_500, UK: 1_500 };
+// Lists change by a few entries at a time; losing a quarter in one update means the download is broken.
+const MIN_RETAINED = 0.75;
+
 export class SourceError extends Error {}
 
 function parseRegime(regime: Regime, texts: Record<string, string>): { entries: ListEntry[]; publishedAt: string | null } {
@@ -109,12 +114,14 @@ export class ListStore {
   private readonly fetchFn: FetchFn;
   private readonly maxAgeMs: number;
   private readonly retryDelayMs: number;
+  private readonly minEntries: Record<Regime, number>;
 
-  constructor(options: { dataDir: string; fetchFn?: FetchFn; maxAgeMs?: number; retryDelayMs?: number }) {
+  constructor(options: { dataDir: string; fetchFn?: FetchFn; maxAgeMs?: number; retryDelayMs?: number; minEntries?: Record<Regime, number> }) {
     this.dataDir = options.dataDir;
     this.fetchFn = options.fetchFn ?? fetch;
     this.maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
     this.retryDelayMs = options.retryDelayMs ?? 5_000;
+    this.minEntries = options.minEntries ?? MIN_ENTRIES;
   }
 
   private dir(regime: Regime): string {
@@ -132,7 +139,7 @@ export class ListStore {
     }
   }
 
-  private async fetchFresh(regime: Regime, now: Date): Promise<{ meta: SnapshotMeta; texts: Record<string, string>; entries: ListEntry[] }> {
+  private async fetchFresh(regime: Regime, now: Date, previousCount: number | null): Promise<{ meta: SnapshotMeta; texts: Record<string, string>; entries: ListEntry[] }> {
     const hash = createHash('sha256');
     const texts: Record<string, string> = {};
     const raw: Record<string, Buffer> = {};
@@ -146,6 +153,14 @@ export class ListStore {
     }
     const { entries, publishedAt } = parseRegime(regime, texts);
     if (entries.length === 0) throw new SourceError(`${regime}: downloaded list parsed to zero entries`);
+    // An error page or a truncated file can still parse into a few rows. Accepting it would replace the good copy
+    // and turn most screenings CLEAR, so a download that is far smaller than expected is refused.
+    if (entries.length < this.minEntries[regime]) {
+      throw new SourceError(`${regime}: downloaded list has only ${entries.length} entries (expected at least ${this.minEntries[regime]})`);
+    }
+    if (previousCount !== null && entries.length < previousCount * MIN_RETAINED) {
+      throw new SourceError(`${regime}: downloaded list shrank from ${previousCount} to ${entries.length} entries; keeping the previous copy`);
+    }
 
     const meta: SnapshotMeta = {
       regime,
@@ -168,7 +183,7 @@ export class ListStore {
       return { status: { ...cached.meta, stale: false }, entries: parseRegime(regime, cached.texts).entries };
     }
     try {
-      const { meta, entries } = await this.fetchFresh(regime, now);
+      const { meta, entries } = await this.fetchFresh(regime, now, cached?.meta.entryCount ?? null);
       return { status: { ...meta, stale: false }, entries };
     } catch (error) {
       if (!cached) throw error;
