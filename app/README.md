@@ -16,8 +16,21 @@ npm test
 | `EVM_PRIVATE_KEY` | unset | Burner wallet holding Base Sepolia **test** USDC. Without it nothing is bought |
 | `MAX_PER_CALL_UUSDC` / `MAX_PER_DAY_UUSDC` | `50000` / `5000000` | Spending caps in micro-USDC ($0.05 a call, $5 a day), enforced before signing |
 | `CHECKS_PER_MINUTE` | `20` | Checks per client IP per minute |
+| `WATCHLIST_FILE` | `data/watchlist.json` | Where watchlists are kept (gitignored) |
+| `RESCREEN_MINUTES` | `15` | How often to look for new list versions and re-screen watched entries; `0` turns it off |
 
-API: `POST /api/check` `{input, type?, dob?, nationality?}` → `{pack, coverage, company}` · `POST /api/verify` `{pack}` → `{ok, checks}` · `GET /api/status` · `GET /healthz`.
+API:
+- `POST /api/check` `{input, type?, dob?, nationality?}` → `{pack, coverage, company}`
+- `POST /api/verify` `{pack}` → `{ok, checks}`
+- `GET`, `POST` and `DELETE /api/watchlist[/:id]`, with an `X-Watchlist-Key` header (a random 32–128 character key the browser keeps)
+- `GET /api/status`
+- `GET /healthz`
+
+## Watchlist
+
+Watched entries are screened again whenever a sanctions list publishes a new version (seen by its SHA-256). Every label change is recorded with the list versions behind it. Re-screening is list-only, so it never spends test USDC. A pass is skipped while any list is unavailable.
+
+Each browser's watchlist is private to it. The server stores only the SHA-256 of the browser's key, never returns it, and logs only counts.
 
 Put `EVM_PRIVATE_KEY` in `app/.env` (gitignored) rather than on the command line. The wallet only needs test USDC: payments are signed authorisations that the x402 facilitator submits, so it needs no ETH for gas.
 
