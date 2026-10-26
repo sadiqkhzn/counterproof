@@ -16,6 +16,7 @@
         <span>Counterproof</span>
       </a>
       <nav class="top-nav">
+        <a href="#watchlist">Watchlist</a>
         <a href="#verify">Verify a pack</a>
         <span id="status" class="status" title="Loaded list versions">Loading lists…</span>
       </nav>
@@ -65,6 +66,12 @@
     <div id="error" class="error" role="alert" hidden></div>
 
     <section id="result" class="result" hidden aria-live="polite"></section>
+
+    <section id="watchlist" class="card watch">
+      <h2>Watchlist</h2>
+      <p class="muted">Counterparties you watch are screened again whenever a sanctions list publishes a new version. Your watchlist is private to this browser.</p>
+      <div id="watch-out"></div>
+    </section>
 
     <section id="verify" class="verify card">
       <h2>Verify an audit pack</h2>

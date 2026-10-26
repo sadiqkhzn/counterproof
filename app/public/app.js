@@ -38,6 +38,7 @@ async function loadStatus() {
 
 // --- form ------------------------------------------------------------------------------------------------------
 
+let lastRequest = null;
 const form = $('#check-form');
 const syncType = () => form.classList.toggle('person', form.elements.type.value === 'individual');
 form.addEventListener('change', syncType);
@@ -83,6 +84,7 @@ form.addEventListener('submit', async (event) => {
     const response = await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
+    lastRequest = body;
     renderResult(data);
   } catch (error) {
     $('#error').textContent = `Could not complete the check: ${error.message}`;
@@ -219,6 +221,7 @@ function renderEvidence(pack, coverage) {
     el('p', { class: 'digest', text: `Sealed ${pack.created_at} · ${pack.digest}` }),
     el('div', { class: 'evidence-actions' },
       el('button', { class: 'btn primary', type: 'button', text: 'Download audit pack', onclick: () => download(pack) }),
+      el('button', { class: 'btn', type: 'button', text: 'Watch', title: 'Screen again whenever a sanctions list changes', onclick: (e) => watch(e.currentTarget) }),
       el('button', { class: 'btn', type: 'button', text: 'Verify this pack', onclick: () => verify(pack, out) })),
     out);
 }
@@ -264,5 +267,80 @@ drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.ad
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); verifyFile(e.dataTransfer.files[0]); });
 
+// --- watchlist -------------------------------------------------------------------------------------------------
+
+// A random key, made and kept by this browser; the server stores only its hash. Storage can be blocked (private
+// windows, strict settings), in which case the watchlist is unavailable rather than broken.
+function watchKey() {
+  try {
+    let key = localStorage.getItem('cp-watch-key');
+    if (!key) {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      localStorage.setItem('cp-watch-key', key);
+    }
+    return key;
+  } catch {
+    return null;
+  }
+}
+
+async function watchApi(path, init = {}) {
+  const key = watchKey();
+  if (!key) throw new Error('this browser blocks storage, so a private watchlist cannot be kept here');
+  const response = await fetch(path, { ...init, headers: { ...(init.headers ?? {}), 'X-Watchlist-Key': key } });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
+  return data;
+}
+
+async function watch(button) {
+  if (!lastRequest) return;
+  button.disabled = true;
+  try {
+    await watchApi('/api/watchlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lastRequest) });
+    button.textContent = 'Watching';
+    await loadWatchlist();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Watch';
+    $('#watch-out').prepend(el('p', { class: 'error', text: `Could not watch: ${error.message}` }));
+  }
+}
+
+function describeQuery(q) {
+  return [q.type === 'individual' ? 'person' : q.type === 'entity' ? 'company' : q.type, q.dob && `born ${q.dob}`, q.nationality].filter(Boolean).join(' · ');
+}
+
+async function loadWatchlist() {
+  const out = $('#watch-out');
+  try {
+    const { entries } = await watchApi('/api/watchlist');
+    if (!entries.length) {
+      out.replaceChildren(el('p', { class: 'muted', text: 'Nothing watched yet. Check someone, then press Watch.' }));
+      return;
+    }
+    out.replaceChildren(...entries.map((entry) => {
+      const last = entry.history.at(-1);
+      return el('div', { class: 'watch-row' },
+        badge(entry.label),
+        el('div', {},
+          el('div', { class: 'watch-name', text: entry.query.q }),
+          el('div', { class: 'muted', text: [describeQuery(entry.query), `last screened ${date(entry.checked_at)}`].filter(Boolean).join(' · ') }),
+          last ? el('div', { class: 'watch-change', text: `Changed ${last.from ?? 'new'} → ${last.to} on ${date(last.at)}` }) : null),
+        el('button', {
+          class: 'link-btn', type: 'button', text: 'Remove', 'aria-label': `Stop watching ${entry.query.q}`,
+          onclick: async () => {
+            await watchApi(`/api/watchlist/${entry.id}`, { method: 'DELETE' }).catch(() => undefined);
+            loadWatchlist();
+          },
+        }));
+    }));
+  } catch (error) {
+    out.replaceChildren(el('p', { class: 'muted', text: `Watchlist unavailable: ${error.message}` }));
+  }
+}
+
 syncType();
 loadStatus();
+loadWatchlist();
