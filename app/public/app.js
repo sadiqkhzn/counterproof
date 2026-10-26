@@ -322,11 +322,14 @@ function renderEvidence(pack, coverage) {
     el('div', { class: 'seal-head' },
       el('span', { class: 'label', text: 'Seal · SHA-256 of the canonical pack' }),
       el('span', { class: 'label', text: stamp(pack.created_at) })),
-    el('code', { class: 'seal-digest', 'aria-label': `Seal ${pack.digest}` }, groups.map((g) => el('span', { text: g }))));
+    el('code', { class: 'seal-digest', 'aria-label': `Seal ${pack.digest}` }, groups.map((g, i) => el('span', { style: `--i:${i}`, text: g }))),
+    el('div', { class: 'seal-status', 'aria-live': 'polite' }, el('span', { class: 'muted', text: 'Not yet checked in this browser.' })));
   const out = el('div');
   seal.append(el('div', { class: 'actions' },
-    el('button', { class: 'btn primary', type: 'button', text: 'Download pack', onclick: () => download(pack) }),
-    el('button', { class: 'btn', type: 'button', text: 'Verify this pack', onclick: () => verifyWithServer(pack, out) }),
+    el('button', { class: 'btn primary', type: 'button', text: 'Verify seal here', onclick: () => checkSealInto(pack, seal) }),
+    el('button', { class: 'btn', type: 'button', text: 'Check with the server', title: 'Also checks the list versions and each Telegraph purchase', onclick: () => verifyWithServer(pack, out) }),
+    el('button', { class: 'btn', type: 'button', text: 'Download pack', onclick: () => download(pack) }),
+    el('button', { class: 'btn', type: 'button', text: 'Print', onclick: printReport }),
     el('button', { class: 'btn', type: 'button', text: 'Watch', title: 'Screen again whenever a sanctions list changes', onclick: (e) => watch(e.currentTarget) })),
     out);
   return [
@@ -349,6 +352,48 @@ function download(pack) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Print the report alone, with every folded section open so the paper copy is complete.
+function printReport() {
+  const closed = [...document.querySelectorAll('#result details:not([open])')];
+  for (const d of closed) d.open = true;
+  addEventListener('afterprint', () => { for (const d of closed) d.open = false; }, { once: true });
+  print();
+}
+
+// --- seal ------------------------------------------------------------------------------------------------------
+
+// Keys sorted at every level, no whitespace: identical to the server's sealing (packages/engine/src/pack.ts), so the
+// digest can be recomputed here without trusting the server that issued the pack.
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const entries = Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+}
+
+async function localSeal(pack) {
+  if (!globalThis.crypto?.subtle) return { ok: null, reason: 'this browser only computes SHA-256 on https or localhost pages' };
+  const { digest, ...content } = pack;
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonicalJson(content))));
+  const actual = `sha256:${[...hash].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  return { ok: actual === digest, actual };
+}
+
+async function checkSealInto(pack, seal) {
+  const status = seal.querySelector('.seal-status');
+  seal.classList.remove('ok', 'bad');
+  status.replaceChildren(el('span', { class: 'muted', text: 'Recomputing…' }));
+  const result = await localSeal(pack);
+  if (result.ok === null) {
+    status.replaceChildren(el('span', { class: 'muted', text: `Could not check here: ${result.reason}.` }));
+    return;
+  }
+  seal.classList.add(result.ok ? 'ok' : 'bad');
+  status.replaceChildren(result.ok
+    ? el('span', {}, el('b', { text: 'Matches. ' }), 'Recomputed in this browser from the pack’s own contents. Nothing was sent anywhere.')
+    : el('span', {}, el('b', { text: 'Does not match. ' }), `This pack was changed after it was sealed. Recomputed ${shortHex(result.actual, 18)}.`));
+}
+
 // --- verify ----------------------------------------------------------------------------------------------------
 
 const CHECK_TAG = (ok) => (ok === true ? ['pass', 'PASS'] : ok === false ? ['fail', 'FAIL'] : ['na', 'N/A']);
@@ -357,17 +402,21 @@ const checkRow = (name, ok, detail) => {
   return el('li', {}, el('span', { class: `check-tag ${cls}`, text }), el('span', {}, el('b', { text: `${name}: ` }), detail));
 };
 
-async function verifyWithServer(pack, target) {
-  target.replaceChildren(el('p', { class: 'muted', text: 'Verifying…' }));
+async function verifyWithServer(pack, target, local = null) {
+  const localRow = local ? checkRow('seal, recomputed in this browser', local.ok, local.ok === null ? local.reason : local.ok ? 'matches the pack’s digest' : 'does not match the pack’s digest') : null;
+  target.replaceChildren(el('p', { class: 'muted', text: 'Verifying with the server…' }));
   try {
     const response = await fetch('/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pack }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
+    const ok = data.ok && local?.ok !== false;
     target.replaceChildren(
-      el('p', { class: 'verify-head', text: data.ok ? 'This pack verifies.' : 'This pack does NOT verify.' }),
-      el('ul', { class: 'checks' }, data.checks.map((c) => checkRow(c.name, c.ok, c.detail))));
+      el('p', { class: 'verify-head', text: ok ? 'This pack verifies.' : 'This pack does NOT verify.' }),
+      el('ul', { class: 'checks' }, localRow, data.checks.map((c) => checkRow(c.name, c.ok, c.detail))));
   } catch (error) {
-    target.replaceChildren(el('p', { class: 'error', text: `Could not verify: ${error.message}` }));
+    target.replaceChildren(
+      localRow ? el('ul', { class: 'checks' }, localRow) : null,
+      el('p', { class: 'error', text: `Could not verify with the server: ${error.message}` }));
   }
 }
 
@@ -382,7 +431,7 @@ async function verifyFile(file) {
     out.replaceChildren(el('p', { class: 'error', text: 'That file is not valid JSON.' }));
     return;
   }
-  await verifyWithServer(pack, out);
+  await verifyWithServer(pack, out, await localSeal(pack));
 }
 $('#pack-file').addEventListener('change', (e) => verifyFile(e.target.files[0]));
 drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
