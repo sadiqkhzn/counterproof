@@ -111,3 +111,27 @@ test('requests from other websites are refused; same-site pages and API clients 
   assert.equal(refused({ origin: 'https://counterproof.example', 'sec-fetch-site': 'same-origin' }), false);
   assert.equal(refused({}), false, 'the SDK, MCP server and curl send no Origin');
 });
+
+test('the client key uses the configured proxy header, ignores it otherwise, and groups IPv6 by /64', async () => {
+  const { clientKey } = await import('../src/api.ts');
+  const req = (remote: string, headers: Record<string, string> = {}) => ({ headers, socket: { remoteAddress: remote } }) as unknown as IncomingMessage;
+  assert.equal(clientKey(req('10.0.0.1', { 'fly-client-ip': '203.0.113.7' }), 'Fly-Client-IP'), '203.0.113.7');
+  assert.equal(clientKey(req('10.0.0.1', { 'fly-client-ip': '203.0.113.7' }), null), '10.0.0.1', 'not trusted unless configured');
+  assert.equal(clientKey(req('::ffff:198.51.100.4'), null), '198.51.100.4');
+  assert.equal(clientKey(req('2001:db8:abcd:12:1:2:3:4'), null), '2001:db8:abcd:12::/64');
+  assert.equal(clientKey(req('2001:db8:abcd:12::99'), null), '2001:db8:abcd:12::/64', 'same /64 → same key');
+  assert.equal(clientKey(req('2001:db8::1'), null), '2001:db8:0:0::/64');
+});
+
+test('the rate limiter refuses new keys past its memory bound', () => {
+  const limiter = new RateLimiter(5);
+  for (let i = 0; i < 50_000; i++) limiter.allow(`k${i}`, 0);
+  assert.equal(limiter.allow('one-more', 1), false);
+  assert.equal(limiter.allow('k1', 2), true, 'known keys keep working');
+  assert.equal(limiter.allow('later', 61_002), true, 'room frees up once old entries expire');
+});
+
+test('verify refuses packs with more purchases than a real pack holds', async () => {
+  const pack = { digest: 'sha256:x', lists: [], purchases: Array.from({ length: 11 }, () => ({ signal_hash: '0x1' })) };
+  assert.equal(await code(handleVerify(deps(), request({ pack }))), '400 PACK_TOO_LARGE');
+});

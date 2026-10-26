@@ -12,6 +12,9 @@ export type Config = {
   watchlistFile: string;
   rescreenMinutes: number;
   spendFile: string;
+  checksPerMinuteTotal: number;
+  verifiesPerMinute: number;
+  clientIpHeader: string | null;
 };
 
 function number(raw: string | undefined, fallback: number, name: string): number {
@@ -34,5 +37,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     watchlistFile: env.WATCHLIST_FILE ?? 'data/watchlist.json',
     rescreenMinutes: number(env.RESCREEN_MINUTES, 15, 'RESCREEN_MINUTES'),
     spendFile: env.SPEND_FILE ?? 'data/spend.json',
+    // A ceiling across all clients, whatever addresses they use: each check can buy from Telegraph.
+    checksPerMinuteTotal: number(env.CHECKS_PER_MINUTE_TOTAL, 60, 'CHECKS_PER_MINUTE_TOTAL'),
+    verifiesPerMinute: number(env.VERIFIES_PER_MINUTE, 30, 'VERIFIES_PER_MINUTE'),
+    // Set only behind a proxy that always sets this header (e.g. Fly-Client-IP on Fly.io); otherwise it could be forged.
+    clientIpHeader: env.CLIENT_IP_HEADER || null,
   };
 }

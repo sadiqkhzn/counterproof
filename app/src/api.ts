@@ -22,7 +22,10 @@ export type AppDeps = CheckDeps & {
 
 const TYPES = new Set(['individual', 'entity', 'vessel', 'aircraft']);
 const MAX_CHECK_BODY = 4_000;
-const MAX_VERIFY_BODY = 512_000;
+const MAX_VERIFY_BODY = 256_000;
+// A pack holds one or two purchases; each one is looked up on the Telegraph node during verification.
+const MAX_PACK_PURCHASES = 10;
+const MAX_PACK_LISTS = 8;
 
 // Node accepts request targets that new URL() rejects ("//[", "//x:99999"). Parsing them must never throw:
 // an exception in the access logger would take the whole process down.
@@ -123,21 +126,30 @@ export async function handleVerify(deps: AppDeps, req: IncomingMessage): Promise
   if (typeof pack.digest !== 'string' || !Array.isArray(pack.lists) || !Array.isArray(pack.purchases)) {
     throw new ApiError(400, 'NOT_A_PACK', 'this is not a Counterproof audit pack');
   }
+  if (pack.purchases.length > MAX_PACK_PURCHASES || pack.lists.length > MAX_PACK_LISTS) {
+    throw new ApiError(400, 'PACK_TOO_LARGE', `a pack holds at most ${MAX_PACK_PURCHASES} purchases and ${MAX_PACK_LISTS} list versions`);
+  }
   return verifyPack(pack, deps.signals);
 }
 
-// A small per-client budget: each check can buy from Telegraph, so one client cannot drain the daily cap.
+// A sliding one-minute window per key. Memory is bounded: expired keys are pruned at most once a second, and past
+// MAX_KEYS new keys are refused until room frees up, so rotating addresses cannot grow it without limit.
+const MAX_KEYS = 50_000;
+
 export class RateLimiter {
   private readonly perMinute: number;
   private readonly hits = new Map<string, number[]>();
+  private lastPrune = 0;
   constructor(perMinute: number) {
     this.perMinute = perMinute;
   }
 
   allow(client: string, now = Date.now()): boolean {
-    if (this.hits.size > 10_000) {
+    if (this.hits.size > 1_000 && now - this.lastPrune > 1_000) {
+      this.lastPrune = now;
       for (const [key, times] of this.hits) if (times.every((t) => now - t >= 60_000)) this.hits.delete(key);
     }
+    if (!this.hits.has(client) && this.hits.size >= MAX_KEYS) return false;
     const recent = (this.hits.get(client) ?? []).filter((t) => now - t < 60_000);
     if (recent.length >= this.perMinute) {
       this.hits.set(client, recent);
@@ -147,4 +159,19 @@ export class RateLimiter {
     this.hits.set(client, recent);
     return true;
   }
+}
+
+// Who a request is from, for rate limiting. Behind a hosting proxy every request arrives from the proxy, so the
+// client address is read from the one header that proxy sets (configured by name, never trusted by default).
+// IPv6 clients are grouped by /64, the block a single customer usually controls.
+export function clientKey(req: IncomingMessage, trustedHeader: string | null): string {
+  const fromHeader = trustedHeader ? req.headers[trustedHeader.toLowerCase()] : undefined;
+  const raw = (typeof fromHeader === 'string' && fromHeader.trim() ? fromHeader.split(',')[0]!.trim() : req.socket.remoteAddress) ?? 'unknown';
+  const address = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  if (!address.includes(':')) return address;
+  const [head = '', tail = ''] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = address.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
