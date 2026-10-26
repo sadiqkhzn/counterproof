@@ -113,3 +113,17 @@ test('rejects bad requests with clear status codes', async () => {
   assert.equal((await getJson('/nope')).status, 404);
   assert.equal((await getJson('/screen', { method: 'DELETE' })).status, 404);
 });
+
+test('a malformed request target gets a 400 and the server keeps serving', async () => {
+  const { connect } = await import('node:net');
+  const port = new URL(base).port;
+  const raw = await new Promise<string>((resolve) => {
+    const socket = connect(Number(port), '127.0.0.1', () => socket.write('GET //[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'));
+    let data = '';
+    socket.on('data', (chunk) => (data += chunk));
+    socket.on('end', () => resolve(data));
+  });
+  assert.match(raw, /^HTTP\/1\.1 400/);
+  current = new ScreeningService(entries, REGIMES.map(status));
+  assert.equal((await getJson('/healthz')).status, 200, 'still alive');
+});

@@ -4,6 +4,16 @@ import { IncompleteListsError, type ScreeningService } from './service.ts';
 
 const MAX_BODY_BYTES = 10_000;
 
+// Node accepts request targets that new URL() rejects ("//[", "//x:99999"). Parsing them must never throw:
+// an exception in the access logger would take the whole process down.
+export function requestPath(rawUrl: string | undefined): string | null {
+  try {
+    return new URL(rawUrl ?? '/', 'http://localhost').pathname;
+  } catch {
+    return null;
+  }
+}
+
 export function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
@@ -32,6 +42,11 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 
 export function createHandler(getService: () => ScreeningService | null) {
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const path = requestPath(req.url);
+    if (path === null) {
+      send(res, 400, { error: { code: 'BAD_REQUEST_TARGET', message: 'the request path could not be read' } });
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://localhost');
 
     if (req.method === 'GET' && url.pathname === '/healthz') {

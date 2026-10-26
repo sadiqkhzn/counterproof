@@ -24,6 +24,16 @@ const TYPES = new Set(['individual', 'entity', 'vessel', 'aircraft']);
 const MAX_CHECK_BODY = 4_000;
 const MAX_VERIFY_BODY = 512_000;
 
+// Node accepts request targets that new URL() rejects ("//[", "//x:99999"). Parsing them must never throw:
+// an exception in the access logger would take the whole process down.
+export function requestPath(rawUrl: string | undefined): string | null {
+  try {
+    return new URL(rawUrl ?? '/', 'http://localhost').pathname;
+  } catch {
+    return null;
+  }
+}
+
 export function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));

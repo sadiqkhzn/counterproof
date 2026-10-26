@@ -7,7 +7,7 @@ import { ScreenerClient } from '../../packages/engine/src/screener.ts';
 import { SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
-import { ApiError, handleCheck, handleVerify, RateLimiter, send, type AppDeps } from './api.ts';
+import { ApiError, handleCheck, handleVerify, RateLimiter, requestPath, send, type AppDeps } from './api.ts';
 import { loadConfig } from './config.ts';
 import { rescreenPass, type ListsStatus } from './rescreen.ts';
 import { addWatch, listWatch, removeWatch, type WatchDeps } from './watchlist-api.ts';
@@ -55,7 +55,8 @@ async function serveStatic(res: ServerResponse, pathname: string): Promise<boole
 }
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+  const pathname = requestPath(req.url);
+  if (pathname === null) throw new ApiError(400, 'BAD_REQUEST_TARGET', 'the request path could not be read');
   if (req.method === 'POST' && pathname === '/api/check') {
     if (!checks.allow(req.socket.remoteAddress ?? 'unknown')) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
     send(res, 200, await handleCheck(deps, req));
@@ -95,7 +96,7 @@ createServer((req, res) => {
   const started = Date.now();
   // Only the path is logged: what people screen is not ours to keep.
   res.on('finish', () => {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    const path = requestPath(req.url) ?? '(unreadable path)';
     if (path.startsWith('/api/')) console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
   });
   route(req, res).catch((error: unknown) => {

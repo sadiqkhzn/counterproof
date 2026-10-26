@@ -82,3 +82,9 @@ test('config defaults are safe: no wallet, small caps', () => {
   assert.deepEqual([config.perCallUusdc, config.dailyUusdc], [50_000, 5_000_000]);
   assert.throws(() => loadConfig({ MAX_PER_DAY_UUSDC: '-1' }), /non-negative/);
 });
+
+test('request paths that new URL() rejects are reported as unreadable, never thrown', async () => {
+  const { requestPath } = await import('../src/api.ts');
+  assert.equal(requestPath('/api/check?x=1'), '/api/check');
+  for (const raw of ['//[', 'http://[', '//x:99999', '//a b']) assert.equal(requestPath(raw), null, raw);
+});

@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHandler, send } from './http.ts';
+import { createHandler, requestPath, send } from './http.ts';
 import { ServiceHolder } from './refresh.ts';
 import { ListStore } from './sources.ts';
 
@@ -16,7 +16,7 @@ createServer((req, res) => {
   const started = Date.now();
   // Only the path is logged: screening queries are names of people and must not end up in logs.
   res.on('finish', () => {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    const path = requestPath(req.url) ?? '(unreadable path)';
     console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
   });
   handle(req, res).catch((error: unknown) => {
