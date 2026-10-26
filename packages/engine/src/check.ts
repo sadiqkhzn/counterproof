@@ -34,7 +34,14 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
   const input = request.input.trim();
   const coverage: CheckOutcome['coverage'] = [];
   const screening = await deps.screener.screen({ q: input, type: request.type, dob: request.dob, nationality: request.nationality });
-  coverage.push({ part: 'sanctions', status: 'checked', note: `US, UN, EU and UK lists (${screening.lists.map((l) => `${l.regime} ${l.published_at?.slice(0, 10) ?? '?'}`).join(', ')})` });
+  // Say exactly which list versions answered: a list can be unavailable (on a match) or only an older copy (stale).
+  const listed = screening.lists.map((l) => `${l.regime} published ${l.published_at?.slice(0, 10) ?? 'unknown'}${l.stale ? ' (older copy: the latest could not be downloaded)' : ''}`);
+  const missing = (Object.entries(screening.regimes) as [string, string][]).filter(([, state]) => state === 'unavailable').map(([regime]) => regime);
+  coverage.push({
+    part: 'sanctions',
+    status: 'checked',
+    note: `${listed.join('; ')}${missing.length ? `; not checked: the ${missing.join(', ')} list${missing.length > 1 ? 's were' : ' was'} unavailable` : ''}`,
+  });
 
   const isWallet = EVM_ADDRESS.test(input);
   // Only a name or an LEI can be looked up in the company register; an IMO number or a crypto address cannot,

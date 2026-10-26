@@ -96,3 +96,22 @@ test('an IMO number or crypto address is never looked up as a company, even when
   assert.equal(looked, false);
   assert.ok(!imo.pack.verdict.reasons.some((r) => r.startsWith('Not checked')), 'no false "not everything could be checked" warning');
 });
+
+test('the sanctions coverage note names stale and unavailable lists', async () => {
+  const partial = {
+    screen: async (q: ScreenQuery): Promise<ScreenResult> => ({
+      ...(await screener(['x']).screen(q)),
+      regimes: { US: 'match', UN: 'clear', EU: 'clear', UK: 'unavailable' },
+      lists: [
+        { regime: 'US', published_at: '2026-10-21T00:00:00Z', fetched_at: '', sha256: 'a', entries: 1, stale: false },
+        { regime: 'UN', published_at: '2026-10-24T00:00:00Z', fetched_at: '', sha256: 'b', entries: 1, stale: true },
+        { regime: 'EU', published_at: '2026-10-23', fetched_at: '', sha256: 'c', entries: 1, stale: false },
+      ],
+    }),
+  };
+  const outcome = await runCheck({ screener: partial }, { input: 'x', type: 'individual' }, NOW);
+  assert.equal(
+    outcome.coverage[0]!.note,
+    'US published 2026-10-21; UN published 2026-10-24 (older copy: the latest could not be downloaded); EU published 2026-10-23; not checked: the UK list was unavailable',
+  );
+});
