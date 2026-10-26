@@ -30,6 +30,15 @@ export type CheckOutcome = {
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const LEI = /^[A-Za-z0-9]{18}\d{2}$/;
 
+// Notes go into the sealed pack and the page. Library and node errors can run to many lines of request detail,
+// so only the first line is kept, cut to a readable length.
+const NOTE_REASON_MAX = 200;
+
+export function briefly(error: unknown): string {
+  const line = String((error as Error)?.message ?? error).split('\n').find((l) => l.trim()) ?? 'unknown error';
+  return line.length > NOTE_REASON_MAX ? `${line.slice(0, NOTE_REASON_MAX - 1).trimEnd()}…` : line.trim();
+}
+
 export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date = new Date()): Promise<CheckOutcome> {
   const input = request.input.trim();
   const coverage: CheckOutcome['coverage'] = [];
@@ -64,7 +73,7 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
         coverage.push({ part: 'ownership', status: 'checked', note: `GLEIF parents of ${resolved.chosen.legalName} (${resolved.chosen.lei})${resolved.ambiguous ? '; other registered companies have a similar name' : ''}` });
       }
     } catch (error) {
-      coverage.push({ part: 'ownership', status: 'failed', note: `ownership not checked: ${(error as Error).message}` });
+      coverage.push({ part: 'ownership', status: 'failed', note: `ownership not checked: ${briefly(error)}` });
     }
   }
 
@@ -76,7 +85,7 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
       exposure = await walletExposure(deps.explorer, deps.screener, input);
       coverage.push({ part: 'exposure', status: 'checked', note: `${exposure.coverage.screened} counterparties from ${exposure.coverage.transfers} Ethereum transfers` });
     } catch (error) {
-      coverage.push({ part: 'exposure', status: 'failed', note: `exposure not checked: ${(error as Error).message}` });
+      coverage.push({ part: 'exposure', status: 'failed', note: `exposure not checked: ${briefly(error)}` });
     }
   }
 
@@ -91,7 +100,7 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
       purchases.push({ ...purchase, purpose: 'independent second opinion' });
       coverage.push({ part: 'second opinion', status: 'checked', note: `bought from Telegraph miner ${purchase.minerName || purchase.minerId} for $${purchase.costUsd.toFixed(2)} (signal ${purchase.signalHash?.slice(0, 12) ?? 'none'}…)` });
     } catch (error) {
-      coverage.push({ part: 'second opinion', status: 'failed', note: `second opinion not bought: ${(error as Error).message}` });
+      coverage.push({ part: 'second opinion', status: 'failed', note: `second opinion not bought: ${briefly(error)}` });
     }
   }
 

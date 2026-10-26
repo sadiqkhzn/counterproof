@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runCheck } from '../src/check.ts';
+import { briefly, runCheck } from '../src/check.ts';
 import type { LeiRecord, ParentLink } from '../src/gleif.ts';
 import type { ScreenQuery, ScreenResult } from '../src/screener.ts';
 import type { Transfer } from '../src/exposure.ts';
@@ -114,4 +114,13 @@ test('the sanctions coverage note names stale and unavailable lists', async () =
     outcome.coverage[0]!.note,
     'US published 2026-10-21; UN published 2026-10-24 (older copy: the latest could not be downloaded); EU published 2026-10-23; not checked: the UK list was unavailable',
   );
+});
+
+test('a failure reason in a coverage note is its first line, cut to a readable length', () => {
+  assert.equal(briefly(new Error('\npayment not completed: nonce too low\n\nRequest Arguments:\n  from: 0xabc')), 'payment not completed: nonce too low');
+  const long = briefly(new Error('x'.repeat(500)));
+  assert.equal(long.length, 200);
+  assert.ok(long.endsWith('…'));
+  assert.equal(briefly('plain text'), 'plain text');
+  assert.equal(briefly(new Error('')), 'unknown error');
 });
