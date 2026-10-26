@@ -226,12 +226,38 @@ function renderMatches(screening, summary) {
   return body;
 }
 
+// Why GLEIF's chain stops, in the register's own reporting-exception terms.
+const END_REASONS = {
+  NO_KNOWN_PERSON: 'GLEIF records that no entity consolidates it',
+  NATURAL_PERSONS: 'owned by natural persons, whom GLEIF does not record',
+  NON_CONSOLIDATING: 'its owners do not consolidate it in accounts',
+  NON_PUBLIC: 'the parent is withheld as non-public',
+  NO_LEI: 'the parent has no LEI',
+  BINDING_LEGAL_COMMITMENTS: 'disclosure of the parent is barred by legal commitments',
+  LEGAL_OBSTACLES: 'disclosure of the parent is barred by legal obstacles',
+  DISCLOSURE_DETRIMENTAL: 'disclosure of the parent would be detrimental',
+  DETRIMENT_NOT_EXCLUDED: 'disclosure of the parent may be detrimental',
+  CONSENT_NOT_OBTAINED: 'the parent did not consent to disclosure',
+};
+function describeEnd(end) {
+  if (!end) return null;
+  if (end.kind === 'exception') return END_REASONS[end.reason] ?? `GLEIF reporting exception ${end.reason}`;
+  if (end.kind === 'unreported') return 'no parent and no reason reported to GLEIF';
+  if (end.kind === 'cycle') return 'the reported parents loop back on themselves';
+  return 'the chain is longer than the lookup limit';
+}
+
 function renderOwnership(ownership, company, summary) {
-  const links = ownership.nodes.map((node, i) => {
+  const nodes = ownership.nodes;
+  // The line from the subject up to the first flagged owner is drawn in the verdict's colour: that is the path the
+  // finding travels down.
+  const firstFlag = nodes.findIndex((n, i) => i > 0 && n.label !== 'CLEAR');
+  const links = nodes.map((node, i) => {
     const hits = node.checks.filter((c) => c.label !== 'CLEAR');
     const regimes = [...new Set(hits.flatMap((h) => h.matches.map((m) => m.regime)))];
+    const next = nodes[i + 1];
     const kind = node.label === 'BLOCK' ? 'hit-node' : node.label === 'REVIEW' ? 'possible-node' : '';
-    return el('li', { class: ['link', i === 0 ? 'subject' : '', kind].filter(Boolean).join(' ') },
+    return el('li', { class: ['link', i === 0 ? 'subject' : '', kind, firstFlag > 0 && i < firstFlag ? 'path' : ''].filter(Boolean).join(' ') },
       el('span', { class: 'node-mark', 'aria-hidden': 'true' }),
       el('div', {},
         el('div', { class: 'node-role', text: node.role }),
@@ -241,12 +267,19 @@ function renderOwnership(ownership, company, summary) {
           node.label === 'BLOCK' ? 'On a sanctions list' : 'Possible sanctions match',
           `matched by ${hits.map((h) => (h.via === 'LEI' ? 'LEI' : `name “${h.query}”`)).join(', ')}`,
           regimes.length ? regimes.join(', ') : null,
-        ].filter(Boolean).join(' · ') }) : null));
+        ].filter(Boolean).join(' · ') }) : null,
+        next ? el('div', { class: 'edge', text: next.role === 'ultimate parent' ? '↓ ultimately consolidated by' : '↓ consolidated by' }) : null));
   });
+  const end = describeEnd(ownership.chainEnd);
+  if (end) {
+    links.push(el('li', { class: 'link chain-end' },
+      el('span', { class: 'node-mark', 'aria-hidden': 'true' }),
+      el('div', {}, el('div', { class: 'node-role', text: 'end of chain' }), el('div', { class: 'node-name', text: sentence(end) }))));
+  }
   return [
     summary(ownership.summary),
     company?.ambiguous ? el('p', { class: 'muted', text: `Matched in GLEIF as ${company.legalName} (${company.lei}). Other companies have similar names: enter the LEI to be exact.` }) : null,
-    el('ol', { class: 'chain', 'aria-label': 'Ownership chain, from the company up to its owners' }, links),
+    el('ol', { class: 'chain', 'aria-label': 'Ownership chain, from the company up to its owners' }, order(links)),
   ];
 }
 
