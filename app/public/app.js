@@ -65,7 +65,8 @@ form.addEventListener('change', syncType);
 for (const button of document.querySelectorAll('.case')) {
   button.addEventListener('click', () => {
     form.elements.input.value = button.dataset.input;
-    form.elements.type.value = button.dataset.type ?? '';
+    // Setting the RadioNodeList's value to "" does not tick the Auto radio in Chromium, so tick the match directly.
+    for (const radio of form.elements.type) radio.checked = radio.value === (button.dataset.type ?? '');
     form.elements.dob.value = button.dataset.dob ?? '';
     form.elements.nationality.value = button.dataset.nationality ?? '';
     syncType();
