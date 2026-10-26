@@ -6,8 +6,10 @@ import { GleifClient } from '../../packages/engine/src/gleif.ts';
 import { ScreenerClient } from '../../packages/engine/src/screener.ts';
 import { SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
+import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
 import { ApiError, handleCheck, handleVerify, RateLimiter, send, type AppDeps } from './api.ts';
 import { loadConfig } from './config.ts';
+import { addWatch, listWatch, removeWatch, type WatchDeps } from './watchlist-api.ts';
 
 const config = loadConfig();
 const PUBLIC_DIR = new URL('../public/', import.meta.url).pathname;
@@ -36,6 +38,7 @@ const deps: AppDeps = {
 };
 
 const checks = new RateLimiter(config.checksPerMinute);
+const watch: WatchDeps = { store: new WatchlistStore(config.watchlistFile), screener };
 
 async function serveStatic(res: ServerResponse, pathname: string): Promise<boolean> {
   const file = normalize(join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname));
@@ -59,6 +62,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   if (req.method === 'POST' && pathname === '/api/verify') {
     send(res, 200, await handleVerify(deps, req));
+    return;
+  }
+  if (pathname === '/api/watchlist' && req.method === 'GET') {
+    send(res, 200, await listWatch(watch, req));
+    return;
+  }
+  if (pathname === '/api/watchlist' && req.method === 'POST') {
+    if (!checks.allow(req.socket.remoteAddress ?? 'unknown')) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
+    send(res, 200, await addWatch(watch, req));
+    return;
+  }
+  const watchItem = /^\/api\/watchlist\/([0-9a-f-]{36})$/.exec(pathname);
+  if (watchItem && req.method === 'DELETE') {
+    send(res, 200, await removeWatch(watch, req, watchItem[1]!));
     return;
   }
   if (req.method === 'GET' && pathname === '/api/status') {

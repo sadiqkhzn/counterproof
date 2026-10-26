@@ -29,7 +29,7 @@ export function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
+export async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
   if (!(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'send JSON');
   const chunks: Buffer[] = [];
   let size = 0;
@@ -47,7 +47,7 @@ async function readJson(req: IncomingMessage, limit: number): Promise<Record<str
   throw new ApiError(400, 'INVALID_JSON', 'request body must be a JSON object');
 }
 
-const text = (body: Record<string, unknown>, key: string, max: number): string | undefined => {
+export const text = (body: Record<string, unknown>, key: string, max: number): string | undefined => {
   const value = body[key];
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value !== 'string' || value.length > max) throw new ApiError(400, 'INVALID_INPUT', `${key} must be text of at most ${max} characters`);

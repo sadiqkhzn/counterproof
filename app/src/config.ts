@@ -9,6 +9,7 @@ export type Config = {
   perCallUusdc: number;
   dailyUusdc: number;
   checksPerMinute: number;
+  watchlistFile: string;
 };
 
 function number(raw: string | undefined, fallback: number, name: string): number {
@@ -28,5 +29,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     perCallUusdc: number(env.MAX_PER_CALL_UUSDC, 50_000, 'MAX_PER_CALL_UUSDC'),
     dailyUusdc: number(env.MAX_PER_DAY_UUSDC, 5_000_000, 'MAX_PER_DAY_UUSDC'),
     checksPerMinute: number(env.CHECKS_PER_MINUTE, 20, 'CHECKS_PER_MINUTE'),
+    watchlistFile: env.WATCHLIST_FILE ?? 'data/watchlist.json',
   };
 }
