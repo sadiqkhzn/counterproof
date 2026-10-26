@@ -250,6 +250,7 @@ details[open] > summary { margin-bottom: 12px; }
 .edge { font: 11px/1 var(--mono); color: var(--muted); margin: 8px 0 -10px; letter-spacing: 0.04em; }
 .chain-end .node-mark { border-style: dashed; border-color: var(--rule-2); background: transparent; }
 .chain-end .node-name { font-weight: 400; font-size: 15px; color: var(--ink-2); }
+.chain-note { margin: 22px 0 12px; padding-top: 14px; border-top: 1px dashed var(--rule-2); }
 
 /* tables */
 .table-scroll { overflow-x: auto; }

@@ -252,29 +252,35 @@ function describeEnd(end) {
   return 'the chain is longer than the lookup limit';
 }
 
+function renderLink(node, classes, edge) {
+  const hits = node.checks.filter((c) => c.label !== 'CLEAR');
+  const regimes = [...new Set(hits.flatMap((h) => h.matches.map((m) => m.regime)))];
+  const kind = node.label === 'BLOCK' ? 'hit-node' : node.label === 'REVIEW' ? 'possible-node' : '';
+  return el('li', { class: ['link', kind, ...classes].filter(Boolean).join(' ') },
+    el('span', { class: 'node-mark', 'aria-hidden': 'true' }),
+    el('div', {},
+      el('div', { class: 'node-role', text: node.role }),
+      el('div', { class: 'node-name', text: node.record.legalName }),
+      el('div', { class: 'node-meta', text: [`LEI ${node.record.lei}`, node.record.jurisdiction, ...node.record.otherNames.slice(0, 2).map((n) => n.name)].filter(Boolean).join(' · ') }),
+      hits.length ? el('div', { class: 'node-flag', text: [
+        node.label === 'BLOCK' ? 'On a sanctions list' : 'Possible sanctions match',
+        `matched by ${hits.map((h) => (h.via === 'LEI' ? 'LEI' : `name “${h.query}”`)).join(', ')}`,
+        regimes.length ? regimes.join(', ') : null,
+      ].filter(Boolean).join(' · ') }) : null,
+      edge ? el('div', { class: 'edge', text: edge }) : null));
+}
+
 function renderOwnership(ownership, company, summary) {
-  const nodes = ownership.nodes;
+  // The engine appends GLEIF's separate ultimate-parent answer as a node with role "ultimate parent" when the direct
+  // chain does not reach it. GLEIF reports no link between it and the chain, so it is drawn on its own, after the
+  // chain's end.
+  const chain = ownership.nodes.filter((n) => n.role !== 'ultimate parent');
+  const outside = ownership.nodes.filter((n) => n.role === 'ultimate parent');
   // The line from the subject up to the first flagged owner is drawn in the verdict's colour: that is the path the
   // finding travels down.
-  const firstFlag = nodes.findIndex((n, i) => i > 0 && n.label !== 'CLEAR');
-  const links = nodes.map((node, i) => {
-    const hits = node.checks.filter((c) => c.label !== 'CLEAR');
-    const regimes = [...new Set(hits.flatMap((h) => h.matches.map((m) => m.regime)))];
-    const next = nodes[i + 1];
-    const kind = node.label === 'BLOCK' ? 'hit-node' : node.label === 'REVIEW' ? 'possible-node' : '';
-    return el('li', { class: ['link', i === 0 ? 'subject' : '', kind, firstFlag > 0 && i < firstFlag ? 'path' : ''].filter(Boolean).join(' ') },
-      el('span', { class: 'node-mark', 'aria-hidden': 'true' }),
-      el('div', {},
-        el('div', { class: 'node-role', text: node.role }),
-        el('div', { class: 'node-name', text: node.record.legalName }),
-        el('div', { class: 'node-meta', text: [`LEI ${node.record.lei}`, node.record.jurisdiction, ...node.record.otherNames.slice(0, 2).map((n) => n.name)].filter(Boolean).join(' · ') }),
-        hits.length ? el('div', { class: 'node-flag', text: [
-          node.label === 'BLOCK' ? 'On a sanctions list' : 'Possible sanctions match',
-          `matched by ${hits.map((h) => (h.via === 'LEI' ? 'LEI' : `name “${h.query}”`)).join(', ')}`,
-          regimes.length ? regimes.join(', ') : null,
-        ].filter(Boolean).join(' · ') }) : null,
-        next ? el('div', { class: 'edge', text: next.role === 'ultimate parent' ? '↓ ultimately consolidated by' : '↓ consolidated by' }) : null));
-  });
+  const firstFlag = chain.findIndex((n, i) => i > 0 && n.label !== 'CLEAR');
+  const links = chain.map((node, i) =>
+    renderLink(node, [i === 0 ? 'subject' : '', firstFlag > 0 && i < firstFlag ? 'path' : ''], i < chain.length - 1 ? '↓ consolidated by' : null));
   const end = describeEnd(ownership.chainEnd);
   if (end) {
     links.push(el('li', { class: 'link chain-end' },
@@ -285,6 +291,8 @@ function renderOwnership(ownership, company, summary) {
     summary(ownership.summary),
     company?.ambiguous ? el('p', { class: 'muted', text: `Matched in GLEIF as ${company.legalName} (${company.lei}). Other companies have similar names: enter the LEI to be exact.` }) : null,
     el('ol', { class: 'chain', 'aria-label': 'Ownership chain, from the company up to its owners' }, order(links)),
+    outside.length ? el('p', { class: 'label chain-note', id: 'chain-outside-title', text: 'GLEIF also reports an ultimate parent, outside the reported chain' }) : null,
+    outside.length ? el('ol', { class: 'chain chain-outside', 'aria-labelledby': 'chain-outside-title' }, order(outside.map((node) => renderLink(node, [], null)))) : null,
   ];
 }
 
