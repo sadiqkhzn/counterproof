@@ -9,6 +9,7 @@ import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
 import { ApiError, handleCheck, handleVerify, RateLimiter, send, type AppDeps } from './api.ts';
 import { loadConfig } from './config.ts';
+import { rescreenPass, type ListsStatus } from './rescreen.ts';
 import { addWatch, listWatch, removeWatch, type WatchDeps } from './watchlist-api.ts';
 
 const config = loadConfig();
@@ -109,3 +110,16 @@ createServer((req, res) => {
 }).listen(config.port, () => {
   console.log(`Counterproof app on :${config.port} (screener ${config.screenerUrl}; Telegraph wallet ${wallet ? wallet.address : 'not configured'})`);
 });
+
+// Watchlist entries are re-screened when a list publishes a new version. Only counts are logged, never names.
+const fetchLists = async (): Promise<ListsStatus | null> => {
+  const response = await fetch(`${config.screenerUrl}/lists`, { signal: AbortSignal.timeout(5_000) });
+  return response.ok ? ((await response.json()) as ListsStatus) : null;
+};
+async function rescreenTick(): Promise<void> {
+  const outcome = await rescreenPass(watch.store, screener, fetchLists);
+  if (outcome.changed > 0 || !outcome.ran) console.log(JSON.stringify({ at: new Date().toISOString(), rescreen: outcome }));
+}
+if (config.rescreenMinutes > 0) {
+  setInterval(() => void rescreenTick().catch((error: unknown) => console.error('Watchlist re-screen failed', error)), config.rescreenMinutes * 60_000).unref();
+}
