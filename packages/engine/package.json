@@ -16,7 +16,8 @@
     "./telegraph": "./src/telegraph.ts",
     "./wallet": "./src/wallet.ts",
     "./pack": "./src/pack.ts",
-    "./check": "./src/check.ts"
+    "./check": "./src/check.ts",
+    "./watchlist": "./src/watchlist.ts"
   },
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
