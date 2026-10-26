@@ -147,7 +147,7 @@ const MAX_NAMES_PER_NODE = 6;
 const rank = { CLEAR: 0, REVIEW: 1, BLOCK: 2 } as const;
 const worst = (labels: ('CLEAR' | 'REVIEW' | 'BLOCK')[]) => labels.reduce((a, b) => (rank[b] > rank[a] ? b : a), 'CLEAR' as const);
 
-const END_REASONS: Record<string, string> = {
+export const END_REASONS: Record<string, string> = {
   NO_KNOWN_PERSON: 'GLEIF records that no entity consolidates it',
   NATURAL_PERSONS: 'owned by natural persons, whom GLEIF does not record',
   NON_CONSOLIDATING: 'its owners do not consolidate it in accounts',
