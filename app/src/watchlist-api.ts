@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { ScreenQuery, ScreenerClient } from '../../packages/engine/src/screener.ts';
 import { ScreenerError } from '../../packages/engine/src/screener.ts';
 import { ownerOf, WatchlistError, type WatchEntry, type WatchlistStore } from '../../packages/engine/src/watchlist.ts';
-import { ApiError, readJson, text } from './api.ts';
+import { ApiError, readJson, screenerStatus, text } from './api.ts';
 
 export type WatchDeps = { store: WatchlistStore; screener: Pick<ScreenerClient, 'screen'> };
 
@@ -42,7 +42,7 @@ export async function addWatch(deps: WatchDeps, req: IncomingMessage): Promise<u
     return { entry: view(await deps.store.add(owner, query, await deps.screener.screen(query))) };
   } catch (error) {
     if (error instanceof WatchlistError) throw new ApiError(409, error.code, error.message);
-    if (error instanceof ScreenerError) throw new ApiError(error.code.startsWith('LISTS_') || error.code === 'UNREACHABLE' ? 503 : 400, error.code, error.message);
+    if (error instanceof ScreenerError) throw new ApiError(screenerStatus(error.code), error.code, error.message);
     throw error;
   }
 }

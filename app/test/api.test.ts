@@ -135,3 +135,11 @@ test('verify refuses packs with more purchases than a real pack holds', async ()
   const pack = { digest: 'sha256:x', lists: [], purchases: Array.from({ length: 11 }, () => ({ signal_hash: '0x1' })) };
   assert.equal(await code(handleVerify(deps(), request({ pack }))), '400 PACK_TOO_LARGE');
 });
+
+test('a failing screener is reported as a server problem, not as the user’s input error', async () => {
+  const fails = (c: string) => deps(async () => { throw new ScreenerError(c, 'message'); });
+  assert.equal(await code(handleCheck(fails('HTTP_500'), request({ input: 'x' }))), '502 HTTP_500');
+  assert.equal(await code(handleCheck(fails('INTERNAL'), request({ input: 'x' }))), '502 INTERNAL');
+  assert.equal(await code(handleCheck(fails('INPUT_TOO_LONG'), request({ input: 'x' }))), '400 INPUT_TOO_LONG');
+  assert.equal(await code(handleCheck(fails('LISTS_LOADING'), request({ input: 'x' }))), '503 LISTS_LOADING');
+});

@@ -98,6 +98,14 @@ export const text = (body: Record<string, unknown>, key: string, max: number): s
   return value.trim() || undefined;
 };
 
+// The screener's own input errors are the user's to fix (400); lists still loading or the screener unreachable are
+// temporary (503); anything else is the screener failing, not the user (502).
+export function screenerStatus(code: string): number {
+  if (code.startsWith('INVALID_') || code === 'MISSING_INPUT' || code === 'INPUT_TOO_LONG') return 400;
+  if (code.startsWith('LISTS_') || code === 'UNREACHABLE') return 503;
+  return 502;
+}
+
 export async function handleCheck(deps: AppDeps, req: IncomingMessage): Promise<unknown> {
   const body = await readJson(req, MAX_CHECK_BODY);
   const input = text(body, 'input', 200);
@@ -113,8 +121,7 @@ export async function handleCheck(deps: AppDeps, req: IncomingMessage): Promise<
   } catch (error) {
     if (error instanceof ScreenerError) {
       // The screener's own input errors (bad date of birth, unknown country) are the user's to fix.
-      const status = error.code === 'LISTS_LOADING' || error.code === 'LISTS_INCOMPLETE' || error.code === 'UNREACHABLE' ? 503 : 400;
-      throw new ApiError(status, error.code, error.message);
+      throw new ApiError(screenerStatus(error.code), error.code, error.message);
     }
     throw error;
   }
