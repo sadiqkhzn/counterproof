@@ -1,5 +1,5 @@
 {
-  "about": "Labelled screening cases built from the live US, UN, EU and UK lists of 21-23 Oct 2026. truth=listed means the query refers to a listed party and should be flagged (REVIEW or BLOCK); truth=not-listed means it does not and should be CLEAR. truth=homonym means the name equals a listed name (same tokens in any order or transliteration) but nothing else is known, so the right answer is REVIEW: neither CLEAR nor BLOCK. confirm=true marks listed cases with the full listed name and correct date of birth or identifier, which should reach BLOCK. Ground truth was checked against the raw list data (token-set comparison with every listed name and alias), not against the screener's output.",
+  "about": "Labelled screening cases built from the live US, UN, EU and UK lists of 21-23 Oct 2026. truth=listed means the query refers to a listed party and should be flagged (REVIEW or BLOCK); truth=not-listed means it does not and should be CLEAR. truth=homonym means the name equals a listed name (same tokens in any order or transliteration) but nothing else is known, so the right answer is REVIEW: neither CLEAR nor BLOCK. confirm=true marks listed cases with the full listed name and correct date of birth or identifier, which should reach BLOCK. Ground truth was checked against the raw list data (token-set comparison with every listed name and alias), not against the screener's output. Company cases are also run without a type (\"-auto\" categories), as the app's default Auto-detect sends them.",
   "cases": [
     { "id": "us-prokopenko-full-dob", "category": "exact-with-dob", "truth": "listed", "confirm": true, "query": { "q": "Ivan Pavlovitch Prokopenko", "dob": "1973-09-28" } },
     { "id": "us-danaei-full-dob", "category": "exact-with-dob", "truth": "listed", "confirm": true, "query": { "q": "Ali Danaei Kenarsari", "dob": "1977-05-19" } },
@@ -138,6 +138,39 @@
     { "id": "neg-eth-vitalik", "category": "unlisted-identifier", "truth": "not-listed", "query": { "q": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045" } },
     { "id": "neg-btc-genesis", "category": "unlisted-identifier", "truth": "not-listed", "query": { "q": "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa" } },
     { "id": "neg-trx-usdt-contract", "category": "unlisted-identifier", "truth": "not-listed", "query": { "q": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t" } },
-    { "id": "neg-imo-ever-given", "category": "unlisted-identifier", "truth": "not-listed", "query": { "q": "IMO 9811000" } }
+    { "id": "neg-imo-ever-given", "category": "unlisted-identifier", "truth": "not-listed", "query": { "q": "IMO 9811000" } },
+
+    { "id": "us-bakhtar-exact-auto", "category": "entity-exact-auto", "truth": "listed", "confirm": true, "query": { "q": "Bakhtar Raad Sepahan Company" } },
+    { "id": "un-kangbong-exact-auto", "category": "entity-exact-auto", "truth": "listed", "confirm": true, "query": { "q": "Kangbong Trading Corporation" } },
+    { "id": "eu-korea-export-exact-auto", "category": "entity-exact-auto", "truth": "listed", "confirm": true, "query": { "q": "Korea Export Joint Venture" } },
+    { "id": "us-lazarus-exact-auto", "category": "entity-exact-auto", "truth": "listed", "confirm": true, "query": { "q": "Lazarus Group" } },
+    { "id": "us-hamas-exact-auto", "category": "entity-exact-auto", "truth": "listed", "confirm": true, "query": { "q": "Hamas" } },
+    { "id": "us-bakhtar-co-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Bakhtar Raad Sepahan Co Ltd" } },
+    { "id": "un-pejman-corp-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Pejman Industrial Services Corp" } },
+    { "id": "eu-chosun-expo-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Chosun Expo" } },
+    { "id": "eu-pedec-and-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Petroleum Engineering and Development Company" } },
+    { "id": "uk-mts-bank-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "MTS Bank PJSC" } },
+    { "id": "uk-novus-energy-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Novus Energy DMCC" } },
+    { "id": "eu-miranda-media-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Miranda Media LLC" } },
+    { "id": "well-known-sberbank-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Sberbank of Russia" } },
+    { "id": "well-known-rosneft-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Rosneft Oil Company" } },
+    { "id": "well-known-wagner-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Wagner Group" } },
+    { "id": "well-known-garantex-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Garantex" } },
+    { "id": "well-known-hezbollah-auto", "category": "entity-variant-auto", "truth": "listed", "query": { "q": "Hezbollah" } },
+    { "id": "neg-deutsche-bank-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Deutsche Bank AG" } },
+    { "id": "neg-toyota-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Toyota Motor Corporation" } },
+    { "id": "neg-maersk-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "A.P. Moller - Maersk A/S" } },
+    { "id": "neg-shell-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Shell plc" } },
+    { "id": "neg-tata-steel-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Tata Steel Limited" } },
+    { "id": "neg-samsung-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Samsung Electronics Co Ltd" } },
+    { "id": "neg-nestle-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Nestlé S.A." } },
+    { "id": "neg-santander-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Banco Santander" } },
+    { "id": "neg-siemens-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Siemens AG" } },
+    { "id": "neg-emirates-nbd-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Emirates NBD Bank PJSC" } },
+    { "id": "neg-infosys-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Infosys Limited" } },
+    { "id": "neg-petrobras-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Petroleo Brasileiro S.A. Petrobras" } },
+    { "id": "neg-aramco-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Saudi Arabian Oil Company" } },
+    { "id": "neg-nyk-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Nippon Yusen Kabushiki Kaisha" } },
+    { "id": "neg-tornado-cash-delisted-auto", "category": "unlisted-company-auto", "truth": "not-listed", "query": { "q": "Tornado Cash" } }
   ]
 }

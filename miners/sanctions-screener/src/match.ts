@@ -209,13 +209,21 @@ function sameSubjectElsewhere(index: ScreeningIndex, matched: ListEntry[], label
 }
 
 function screenName(index: ScreeningIndex, query: Query, value: string): { hits: Candidate[]; nearMisses: Candidate[] } {
-  const tokens = nameTokens(value, query.subjectType ?? null);
-  if (tokens.length === 0) return { hits: [], nearMisses: [] };
+  // Listings are tokenized by their own type: company names lose legal forms ("PJSC", "Limited"), people's do not.
+  // When the caller does not say what the input is, read it both ways and compare each listing with the reading
+  // that matches its type, so "VTB Bank PJSC" meets "VTB BANK PUBLIC JOINT STOCK COMPANY" on equal terms.
+  const asPerson = nameTokens(value, query.subjectType === 'individual' || !query.subjectType ? 'individual' : query.subjectType);
+  const asEntity = query.subjectType ? asPerson : nameTokens(value, 'entity');
+  const tokensFor = (entry: ListEntry) => (query.subjectType || entry.subjectType === 'individual' ? asPerson : asEntity);
+  if (asPerson.length === 0 && asEntity.length === 0) return { hits: [], nearMisses: [] };
   const idf = (t: string) => index.idf(t);
 
+  const positions = new Set([...index.candidates(asPerson), ...(asEntity === asPerson ? [] : index.candidates(asEntity))]);
   const bestPerEntry = new Map<string, { match: IndexedName; nameScore: number }>();
-  for (const position of index.candidates(tokens)) {
+  for (const position of positions) {
     const match = index.names[position]!;
+    const tokens = tokensFor(match.entry);
+    if (tokens.length === 0) continue;
     const nameScore = nameSimilarity(tokens, match.tokens, idf);
     if (nameScore < THRESHOLDS.nearMiss) continue;
     const current = bestPerEntry.get(match.entry.key);
@@ -227,7 +235,7 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
 
   const scored = [...bestPerEntry.values()].map(({ match, nameScore }) => ({
     candidate: scoreName(match, nameScore, query),
-    extraTokens: Math.abs(match.tokens.length - tokens.length),
+    extraTokens: Math.abs(match.tokens.length - tokensFor(match.entry).length),
   }));
   const strengthRank = { primary_name: 0, alias: 1, weak_alias: 2 } as Record<string, number>;
   scored.sort(

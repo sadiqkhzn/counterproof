@@ -132,3 +132,13 @@ test('a wallet owner is found on another list only when the birth year agrees', 
   assert.equal(r.regimes.UK, 'match');
   assert.equal(r.regimes.EU, 'clear', 'a namesake born in 1990 is a different person');
 });
+
+test('with no type given, a company name with its legal form still matches the listed company', () => {
+  // "PJSC" and "Public Joint Stock Company" are dropped from listed company names; the query must be read the same way.
+  for (const input of ['VTB Bank PJSC', 'VTB Bank Public Joint Stock Company', 'JSC VTB Bank']) {
+    const r = screen(index, { input });
+    assert.equal(r.label, 'BLOCK', input);
+    assert.equal(r.candidates[0]!.source_id, '17013', `${input} should match VTB Bank's OFAC listing (by its name or an alias)`);
+  }
+  assert.equal(screen(index, { input: 'Germain Katanga' }).label, 'REVIEW', 'people are still read as people');
+});
