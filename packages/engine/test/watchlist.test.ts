@@ -79,3 +79,53 @@ test('a watchlist has a size limit', () =>
     for (let i = 0; i < 200; i++) await store.add(ALICE, q(`Company ${i}`), result('CLEAR'));
     await assert.rejects(store.add(ALICE, q('One more'), result('CLEAR')), (e: unknown) => e instanceof WatchlistError && e.code === 'WATCHLIST_FULL');
   }));
+
+test('requests arriving together on a fresh start do not lose each other’s entries', () =>
+  withStore(async (_store, file) => {
+    const fresh = new WatchlistStore(file);
+    await Promise.all([fresh.add(ALICE, q('First'), result('CLEAR')), fresh.list(ALICE), fresh.add(ALICE, q('Second'), result('CLEAR'))]);
+    const reloaded = new WatchlistStore(file);
+    assert.deepEqual((await reloaded.list(ALICE)).map((e) => e.query.q).sort(), ['First', 'Second']);
+  }));
+
+test('a failed write is not kept in memory and does not block later writes', () =>
+  withStore(async (store, file) => {
+    const { chmod, mkdir } = await import('node:fs/promises');
+    const { dirname } = await import('node:path');
+    await store.add(ALICE, q('Kept'), result('CLEAR'));
+    await chmod(dirname(file), 0o500);
+    try {
+      await assert.rejects(store.add(ALICE, q('Lost'), result('CLEAR')));
+      assert.deepEqual((await store.list(ALICE)).map((e) => e.query.q), ['Kept'], 'the unsaved entry was rolled back');
+    } finally {
+      await chmod(dirname(file), 0o700);
+    }
+    await mkdir(dirname(file), { recursive: true });
+    await store.add(ALICE, q('After recovery'), result('CLEAR'));
+    assert.deepEqual((await new WatchlistStore(file).list(ALICE)).map((e) => e.query.q), ['Kept', 'After recovery']);
+  }));
+
+test('the same query in a different field order is one entry', () =>
+  withStore(async (store) => {
+    const a = await store.add(ALICE, { q: 'Ivan Petrov', type: 'individual', dob: '1974' }, result('CLEAR'));
+    const b = await store.add(ALICE, { dob: '1974', type: 'individual', q: 'Ivan Petrov' }, result('CLEAR'));
+    assert.equal(a.id, b.id);
+  }));
+
+test('the store as a whole has a size limit, whatever keys are used', () =>
+  withStore(async (_store, file) => {
+    const capped = new WatchlistStore(file, { maxTotal: 3 });
+    for (let i = 0; i < 3; i++) await capped.add(ownerOf(`key-${i}`), q(`Company ${i}`), result('CLEAR'));
+    await assert.rejects(capped.add(ownerOf('key-new'), q('One more'), result('CLEAR')), (e: unknown) => e instanceof WatchlistError && e.code === 'STORE_FULL');
+  }));
+
+test('a re-screen pass that is still running is joined, not run twice', () =>
+  withStore(async (store) => {
+    await store.add(ALICE, q('Acme Shipping'), result('CLEAR', 'v1'));
+    let calls = 0;
+    const slow = { screen: async () => (calls++, await new Promise((r) => setTimeout(r, 20)), result('BLOCK', 'v2')) };
+    const key = listsKey(result('CLEAR', 'v2').lists);
+    const [first, second] = await Promise.all([store.rescreen(slow, key), store.rescreen(slow, key)]);
+    assert.equal(calls, 1);
+    assert.equal(first, second);
+  }));
