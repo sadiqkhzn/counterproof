@@ -150,3 +150,10 @@ test('an address split between OFAC remarks and the overflow file is matched who
   assert.equal(r.regimes.US, 'match');
   assert.equal(screen(index, { input: 'TSbGiFzG9xFXUYgGA6Rw' }).label, 'CLEAR', 'the truncated fragment is no longer indexed');
 });
+
+test('a listed address on a chain with no pattern of its own (Monero) is matched exactly', () => {
+  const r = screen(index, { input: '44dZUJ7w1T3fKAvFW8XyXUVoAGSbFvXef2wcbnsjNKGWYorpLJBjth5VKSFhLGkpYKJb2J341tdZHBnbpv72WL7e8zuxfR2' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.input.detected_as, 'crypto address');
+  assert.equal(screen(index, { input: 'A'.repeat(30) }).input.detected_as, 'name', 'an unlisted long token is still screened as a name');
+});

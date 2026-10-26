@@ -1,4 +1,4 @@
-import { detectInput } from './detect.ts';
+import { ADDRESS_LIKE, detectInput } from './detect.ts';
 import type { ScreeningIndex, IndexedName } from './index.ts';
 import { countryName, resolveCountry } from './country.ts';
 import { nameTokens } from './normalize.ts';
@@ -262,7 +262,11 @@ function summarize(label: Label, candidates: Candidate[], input: string): string
 }
 
 export function screen(index: ScreeningIndex, query: Query): ScreeningResult {
-  const detected = detectInput(query.input);
+  let detected = detectInput(query.input);
+  if (detected.kind === 'name' && ADDRESS_LIKE.test(detected.value)) {
+    const exact = [detected.value, detected.value.toLowerCase()].find((v) => index.byId('CRYPTO', v).length > 0);
+    if (exact) detected = { kind: 'identifier', type: 'CRYPTO', value: exact, label: 'crypto address' };
+  }
   const { hits, nearMisses } =
     detected.kind === 'identifier'
       ? { hits: screenIdentifier(index, detected.type, detected.value, detected.label), nearMisses: [] }

@@ -64,3 +64,13 @@ test('detects an LEI only when its check digits are valid', () => {
   assert.equal(detectInput('253400V1H6ART1UQ0N99').kind, 'name', 'one digit off fails the checksum');
   assert.equal(isValidLei('7LTWFZYICNSX8D621K86'), true);
 });
+
+test('reads identifiers typed with separators or in other capitalisations', () => {
+  assert.deepEqual(detectInput('IMO: 9562233'), { kind: 'identifier', type: 'IMO', value: '9562233', label: 'IMO number' });
+  assert.equal(detectInput('IMO-9562233').kind, 'identifier');
+  assert.equal(detectInput('imo#9562233').kind, 'identifier');
+  assert.deepEqual(detectInput('LEI: 253400V1H6ART1UQ0N98'), { kind: 'identifier', type: 'LEI', value: '253400V1H6ART1UQ0N98', label: 'LEI' });
+  assert.equal(detectInput('0X252A8BD2319D8A555B872990601221B3A2053BCE').kind, 'identifier');
+  assert.deepEqual(detectInput('BC1QA5WKGAEW2DKV56KFVJ49J0AV5NML45X9EK9HZ6'), { kind: 'identifier', type: 'CRYPTO', value: 'bc1qa5wkgaew2dkv56kfvj49j0av5nml45x9ek9hz6', label: 'Bitcoin address' });
+  assert.equal(detectInput('Imogen Smith').kind, 'name', 'a name starting with "Imo" is still a name');
+});

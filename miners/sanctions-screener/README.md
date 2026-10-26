@@ -37,7 +37,7 @@ Docker: `docker build -t sanctions-screener . && docker run -p 8080:8080 -v scre
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `q` | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), a company LEI, or an EVM, TRON or Bitcoin address. At most 200 characters |
+| `q` | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), a company LEI, or a wallet address on any listed chain. At most 200 characters |
 | `type` | no | `individual`, `entity`, `vessel` or `aircraft` |
 | `dob` | no | `YYYY-MM-DD` or `YYYY`, for a person |
 | `nationality` | no | Country name in English or ISO 3166 code, e.g. `Iraq`, `Russian Federation`, `North Korea`, `IQ`. Unrecognised values are rejected |
@@ -64,7 +64,7 @@ Errors use `{error:{code,message}}`:
 
 ## How matching works (fixed, published)
 
-**Identifiers.** A `q` that is an EVM, TRON or Bitcoin address, a 7-digit IMO number, or a 20-character LEI (ISO 17442, check digits verified) is matched exactly against the identifiers published on the lists, including OFAC's remarks overflow file and LEIs found in EU and UK ID fields. An identifier match is `BLOCK`. Any other `q`, including a passport or registration number, is screened as a name.
+**Identifiers.** A `q` that is a 7-digit IMO number or a 20-character LEI (ISO 17442, check digits verified; `IMO:`/`LEI-` style prefixes accepted), or a wallet address on any chain the lists publish (EVM, TRON, Bitcoin, Monero, Litecoin, Solana, XRP, Zcash, Dash, Dogecoin and others), is matched exactly against the identifiers published on the lists, including OFAC's remarks overflow file and LEIs found in EU and UK ID fields. An identifier match is `BLOCK`. Any other `q`, including a passport or registration number, is screened as a name.
 
 **Names.**
 1. **Normalise.**

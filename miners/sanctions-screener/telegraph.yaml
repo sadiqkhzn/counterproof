@@ -46,7 +46,7 @@ endpoints:
           - name: q
             type: string
             intents: ["*"]
-            description: "What to screen: a person's or company's name (any script transliterated to Latin, e.g. Saddam Hussein al-Tikriti), a 7-digit IMO number (IMO 9562233), a 20-character company LEI (253400V1H6ART1UQ0N98), or an EVM, TRON or Bitcoin address. At most 200 characters."
+            description: "What to screen: a person's or company's name (any script transliterated to Latin, e.g. Saddam Hussein al-Tikriti), a 7-digit IMO number (IMO 9562233), a 20-character company LEI (253400V1H6ART1UQ0N98), or a wallet address on any chain the lists publish (EVM, TRON, Bitcoin, Monero, Litecoin, Solana, XRP and others). At most 200 characters."
         optional:
           - name: type
             type: string

@@ -43,4 +43,4 @@ Missed listed parties: none.
 
 False positives: `neg-tata-steel (REVIEW)`, `neg-tata-steel-auto (REVIEW)`.
 
-Latency per screening (in process, 33170 entries): p50 3.2 ms, p95 69.0 ms, max 164.0 ms.
+Latency per screening (in process, 33170 entries): p50 2.3 ms, p95 47.6 ms, max 119.5 ms.
