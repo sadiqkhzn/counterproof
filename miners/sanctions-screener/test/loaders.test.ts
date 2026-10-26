@@ -80,3 +80,12 @@ test('LEIs are found inside free-text ID fields only when the check digits are v
   assert.deepEqual(leisInText('984500SAI1E9CB88DC54 (other-Other identification number) (LEI)'), ['984500SAI1E9CB88DC54']);
   assert.deepEqual(leisInText('OGRN 1027739609391; 984500SAI1E9CB88DC55'), []);
 });
+
+test('only web links from list data are kept as notice links, upgraded to https', async () => {
+  const { httpsUrl } = await import('../src/loaders/common.ts');
+  assert.equal(httpsUrl('https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0269'), 'https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32014R0269');
+  assert.equal(httpsUrl('http://eur-lex.europa.eu/LexUriServ/LexUriServ.do?uri=OJ:L:2003:169'), 'https://eur-lex.europa.eu/LexUriServ/LexUriServ.do?uri=OJ:L:2003:169');
+  for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'ftp://example.com/x', '//evil.example', '', '-0-']) assert.equal(httpsUrl(bad), null, bad);
+  const eu = loadEu(fixture('eu.csv')).entries;
+  assert.ok(eu.every((e) => e.notice === null || e.notice.startsWith('https://')));
+});

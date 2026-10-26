@@ -52,6 +52,20 @@ export function leisInText(text: string): string[] {
   return [...text.matchAll(/\b[A-Z0-9]{18}\d{2}\b/g)].map((m) => m[0]).filter(isValidLei);
 }
 
+// A link taken from list data ends up in an <a href> on the page, so only web links are kept (never javascript:,
+// data: and the like), and plain http is upgraded to https: older EU entries still cite http://eur-lex.europa.eu.
+export function httpsUrl(raw: string | undefined | null): string | null {
+  const value = clean(raw);
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:') url.protocol = 'https:';
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function identifier(type: IdentifierType, raw: string, label?: string): Identifier | null {
   const value = type === 'CRYPTO' ? normalizeCryptoAddress(raw) : normalizeIdentifier(raw);
   if (!value) return null;

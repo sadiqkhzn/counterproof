@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/sync';
 import type { IdentifierType, ListEntry } from '../types.ts';
-import { clean, EntryBuilder, identifier, leisInText } from './common.ts';
+import { clean, EntryBuilder, httpsUrl, identifier, leisInText } from './common.ts';
 
 type Row = Record<string, string>;
 
@@ -32,7 +32,7 @@ export function loadEu(csv: string): { entries: ListEntry[]; publishedAt: string
       builder = new EntryBuilder({ key: `EU:${id}`, regime: 'EU', sourceId: clean(row.Entity_EU_ReferenceNumber) || id, subjectType });
       builder.addProgramme(clean(row.Entity_Regulation_Programme));
       builder.listedOn = clean(row.Entity_DesignationDate) || clean(row.Entity_Regulation_PublicationDate) || null;
-      builder.notice = clean(row.Entity_Regulation_PublicationUrl) || null;
+      builder.notice = httpsUrl(row.Entity_Regulation_PublicationUrl);
       builders.set(id, builder);
     }
 

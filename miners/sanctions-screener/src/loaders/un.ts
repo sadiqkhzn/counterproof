@@ -44,7 +44,7 @@ function baseBuilder(node: Node, subjectType: 'individual' | 'entity'): EntryBui
   builder.addName(name, 'primary');
   builder.addProgramme(text(node.UN_LIST_TYPE));
   builder.listedOn = text(node.LISTED_ON) || null;
-  builder.notice = `https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list#${ref}`;
+  builder.notice = `https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list#${encodeURIComponent(ref)}`;
   return builder;
 }
 
