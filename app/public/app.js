@@ -33,12 +33,18 @@ const REGIME_STATE = { match: 'Listed', possible: 'Possible match', clear: 'Not 
 const TYPE_NAMES = { individual: 'person', entity: 'company', vessel: 'vessel', aircraft: 'aircraft' };
 const MATCHED_ON = { primary_name: 'primary name', alias: 'alias', weak_alias: 'weak alias' };
 
+async function readJson(response) {
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error?.message ?? `the server answered HTTP ${response.status}`);
+  return data;
+}
+
 // --- status ----------------------------------------------------------------------------------------------------
 
 async function loadStatus() {
   const target = $('#status');
   try {
-    const status = await (await fetch('/api/status')).json();
+    const status = await readJson(await fetch('/api/status'));
     const lists = status.lists?.lists ?? [];
     target.textContent = lists.length ? `Lists  ${lists.map((l) => `${l.regime} ${date(l.published_at)}`).join(' · ')}` : 'Lists unavailable';
     if (status.telegraph?.wallet) target.textContent += ` · Telegraph wallet ${shortHex(status.telegraph.wallet, 6)}`;
@@ -103,9 +109,7 @@ form.addEventListener('submit', async (event) => {
     $('#progress-text').textContent = steps[step];
   }, 1200);
   try {
-    const response = await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
+    const data = await readJson(await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
     lastRequest = body;
     renderResult(data);
   } catch (error) {
@@ -406,9 +410,7 @@ async function verifyWithServer(pack, target, local = null) {
   const localRow = local ? checkRow('seal, recomputed in this browser', local.ok, local.ok === null ? local.reason : local.ok ? 'matches the pack’s digest' : 'does not match the pack’s digest') : null;
   target.replaceChildren(el('p', { class: 'muted', text: 'Verifying with the server…' }));
   try {
-    const response = await fetch('/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pack }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
+    const data = await readJson(await fetch('/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pack }) }));
     const ok = data.ok && local?.ok !== false;
     target.replaceChildren(
       el('p', { class: 'verify-head', text: ok ? 'This pack verifies.' : 'This pack does NOT verify.' }),
@@ -429,6 +431,10 @@ async function verifyFile(file) {
     pack = JSON.parse(await file.text());
   } catch {
     out.replaceChildren(el('p', { class: 'error', text: 'That file is not valid JSON.' }));
+    return;
+  }
+  if (!pack || typeof pack !== 'object' || typeof pack.digest !== 'string') {
+    out.replaceChildren(el('p', { class: 'error', text: 'That file is not a Counterproof audit pack: it has no seal.' }));
     return;
   }
   await verifyWithServer(pack, out, await localSeal(pack));
@@ -459,10 +465,7 @@ function watchKey() {
 async function watchApi(path, init = {}) {
   const key = watchKey();
   if (!key) throw new Error('this browser blocks storage, so a private watchlist cannot be kept here');
-  const response = await fetch(path, { ...init, headers: { ...(init.headers ?? {}), 'X-Watchlist-Key': key } });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
-  return data;
+  return readJson(await fetch(path, { ...init, headers: { ...(init.headers ?? {}), 'X-Watchlist-Key': key } }));
 }
 
 async function watch(button) {
@@ -501,9 +504,16 @@ async function loadWatchlist() {
           last ? el('div', { class: 'watch-change', text: `Changed ${last.from ?? 'new'} → ${last.to} on ${date(last.at)}` }) : null),
         el('button', {
           class: 'link-btn', type: 'button', text: 'Remove', 'aria-label': `Stop watching ${entry.query.q}`,
-          onclick: async () => {
-            await watchApi(`/api/watchlist/${entry.id}`, { method: 'DELETE' }).catch(() => undefined);
-            loadWatchlist();
+          onclick: async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+              await watchApi(`/api/watchlist/${encodeURIComponent(entry.id)}`, { method: 'DELETE' });
+              await loadWatchlist();
+            } catch (error) {
+              button.disabled = false;
+              out.prepend(el('p', { class: 'error', text: `Could not remove: ${error.message}` }));
+            }
           },
         }));
     }));
