@@ -15,12 +15,12 @@ export function requestPath(rawUrl: string | undefined): string | null {
 }
 
 export function send(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify(body));
 }
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  if (!(req.headers['content-type'] ?? '').includes('application/json')) {
+  if ((req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase() !== 'application/json') {
     throw new InputError('UNSUPPORTED_MEDIA_TYPE', 'POST /screen expects Content-Type: application/json');
   }
   const chunks: Buffer[] = [];

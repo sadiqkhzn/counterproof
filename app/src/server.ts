@@ -7,7 +7,7 @@ import { ScreenerClient } from '../../packages/engine/src/screener.ts';
 import { PaymentGuard, SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
-import { ApiError, handleCheck, handleVerify, RateLimiter, requestPath, send, type AppDeps } from './api.ts';
+import { ApiError, handleCheck, handleVerify, RateLimiter, refuseCrossSite, requestPath, SECURITY_HEADERS, send, type AppDeps } from './api.ts';
 import { loadConfig } from './config.ts';
 import { rescreenPass, type ListsStatus } from './rescreen.ts';
 import { addWatch, listWatch, removeWatch, type WatchDeps } from './watchlist-api.ts';
@@ -48,7 +48,7 @@ async function serveStatic(res: ServerResponse, pathname: string): Promise<boole
   if (!file.startsWith(PUBLIC_DIR)) return false;
   try {
     const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(body);
     return true;
   } catch {
@@ -59,6 +59,7 @@ async function serveStatic(res: ServerResponse, pathname: string): Promise<boole
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const pathname = requestPath(req.url);
   if (pathname === null) throw new ApiError(400, 'BAD_REQUEST_TARGET', 'the request path could not be read');
+  if (req.method !== 'GET' && req.method !== 'HEAD') refuseCrossSite(req);
   if (req.method === 'POST' && pathname === '/api/check') {
     if (!checks.allow(req.socket.remoteAddress ?? 'unknown')) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
     send(res, 200, await handleCheck(deps, req));

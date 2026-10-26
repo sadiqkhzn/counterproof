@@ -88,3 +88,26 @@ test('request paths that new URL() rejects are reported as unreadable, never thr
   assert.equal(requestPath('/api/check?x=1'), '/api/check');
   for (const raw of ['//[', 'http://[', '//x:99999', '//a b']) assert.equal(requestPath(raw), null, raw);
 });
+
+test('a text/plain body that merely mentions JSON is refused (it would skip the browser preflight)', async () => {
+  assert.equal(await code(handleCheck(deps(), request(JSON.stringify({ input: 'x' }), 'text/plain;charset=application/json'))), '415 UNSUPPORTED_MEDIA_TYPE');
+  assert.equal(await code(handleCheck(deps(), request({ input: 'x' }, 'Application/JSON; charset=utf-8'))), null, 'real JSON in any case passes');
+});
+
+test('requests from other websites are refused; same-site pages and API clients are not', async () => {
+  const { refuseCrossSite } = await import('../src/api.ts');
+  const req = (headers: Record<string, string>) => ({ headers: { host: 'counterproof.example', ...headers } }) as unknown as IncomingMessage;
+  const refused = (headers: Record<string, string>) => {
+    try {
+      refuseCrossSite(req(headers));
+      return false;
+    } catch (error) {
+      return error instanceof ApiError && error.status === 403;
+    }
+  };
+  assert.equal(refused({ 'sec-fetch-site': 'cross-site' }), true);
+  assert.equal(refused({ origin: 'https://evil.example' }), true);
+  assert.equal(refused({ origin: 'null' }), true);
+  assert.equal(refused({ origin: 'https://counterproof.example', 'sec-fetch-site': 'same-origin' }), false);
+  assert.equal(refused({}), false, 'the SDK, MCP server and curl send no Origin');
+});

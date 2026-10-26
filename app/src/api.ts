@@ -34,13 +34,44 @@ export function requestPath(rawUrl: string | undefined): string | null {
   }
 }
 
+// Sent with every response. The page loads only its own files; inline style attributes are allowed because the
+// page sets a few (score bars, animation order), inline scripts are not.
+export const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
+// A page on another site can make a visitor's browser POST here without a CORS preflight (for example with
+// Content-Type text/plain), and each /api/check may buy from Telegraph. Browsers mark such requests; API clients
+// such as the SDK and the MCP server send neither header and are unaffected.
+export function refuseCrossSite(req: IncomingMessage): void {
+  if (req.headers['sec-fetch-site'] === 'cross-site') throw new ApiError(403, 'CROSS_SITE', 'requests from other websites are not accepted');
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') {
+    let host: string | null = null;
+    try {
+      host = new URL(origin).host;
+    } catch {
+      host = null;
+    }
+    if (host !== req.headers.host) throw new ApiError(403, 'CROSS_SITE', 'requests from other websites are not accepted');
+  } else if (origin === 'null') {
+    throw new ApiError(403, 'CROSS_SITE', 'requests from other websites are not accepted');
+  }
+}
+
 export function send(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
 }
 
 export async function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
-  if (!(req.headers['content-type'] ?? '').includes('application/json')) throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'send JSON');
+  // Exactly application/json: "text/plain;charset=application/json" needs no preflight and must not pass.
+  const mediaType = (req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+  if (mediaType !== 'application/json') throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'send JSON with Content-Type: application/json');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
