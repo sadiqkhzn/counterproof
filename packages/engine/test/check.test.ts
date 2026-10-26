@@ -85,3 +85,14 @@ test('a refused purchase (budget, no funds) is recorded and the check still comp
   assert.equal(outcome.coverage.at(-1)!.status, 'failed');
   assert.equal(outcome.pack.purchases.length, 0);
 });
+
+test('an IMO number or crypto address is never looked up as a company, even when typed as one', async () => {
+  let looked = false;
+  const watching = { ...gleif({}), search: async () => ((looked = true), []) };
+  const imo = await runCheck({ screener: screener([], 'IMO number'), gleif: watching }, { input: 'IMO 9562233', type: 'entity' }, NOW);
+  assert.equal(imo.coverage.find((c) => c.part === 'ownership')?.status, 'not applicable');
+  const btc = await runCheck({ screener: screener([], 'Bitcoin address'), gleif: watching }, { input: '1986rYHckYbJpGQJy6ornuMyD2N5MTqwDt', type: 'entity' }, NOW);
+  assert.equal(btc.coverage.find((c) => c.part === 'ownership')?.status, 'not applicable');
+  assert.equal(looked, false);
+  assert.ok(!imo.pack.verdict.reasons.some((r) => r.startsWith('Not checked')), 'no false "not everything could be checked" warning');
+});

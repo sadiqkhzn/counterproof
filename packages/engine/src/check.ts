@@ -37,7 +37,10 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
   coverage.push({ part: 'sanctions', status: 'checked', note: `US, UN, EU and UK lists (${screening.lists.map((l) => `${l.regime} ${l.published_at?.slice(0, 10) ?? '?'}`).join(', ')})` });
 
   const isWallet = EVM_ADDRESS.test(input);
-  const isCompany = !isWallet && (request.type === 'entity' || LEI.test(input) || (!request.type && screening.input.detected_as === 'LEI'));
+  // Only a name or an LEI can be looked up in the company register; an IMO number or a crypto address cannot,
+  // even when the caller says it is an entity.
+  const resolvable = screening.input.detected_as === 'name' || screening.input.detected_as === 'LEI';
+  const isCompany = !isWallet && resolvable && (request.type === 'entity' || LEI.test(input) || screening.input.detected_as === 'LEI');
 
   let ownership: OwnershipFinding | null = null;
   let company: CheckOutcome['company'] = null;
