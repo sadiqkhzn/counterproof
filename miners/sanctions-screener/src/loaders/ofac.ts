@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/sync';
 import type { ListEntry, SubjectType } from '../types.ts';
-import { blank, clean, EntryBuilder, exactDatesInText, identifier, yearsInText } from './common.ts';
+import { aroundYears, blank, clean, EntryBuilder, exactDatesInText, identifier, yearsInText } from './common.ts';
 
 export type OfacFiles = { sdn: string; alt: string; comments: string };
 
@@ -16,6 +16,10 @@ function subjectType(raw: string): SubjectType {
 
 function applyRemarks(builder: EntryBuilder, remarks: string): void {
   for (const m of remarks.matchAll(/(?:alt\. )?DOB ([^;]+)/gi)) {
+    if (/\b(?:circa|approx(?:imately)?)\b/i.test(m[1]!)) {
+      builder.addYears(aroundYears(yearsInText(m[1]!)));
+      continue;
+    }
     builder.addYears(yearsInText(m[1]!));
     for (const d of exactDatesInText(m[1]!)) builder.addDate(d);
   }

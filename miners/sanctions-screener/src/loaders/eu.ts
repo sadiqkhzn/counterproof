@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/sync';
 import type { IdentifierType, ListEntry } from '../types.ts';
-import { clean, EntryBuilder, httpsUrl, identifier, leisInText } from './common.ts';
+import { aroundYears, clean, EntryBuilder, httpsUrl, identifier, leisInText } from './common.ts';
 
 type Row = Record<string, string>;
 
@@ -39,10 +39,11 @@ export function loadEu(csv: string): { entries: ListEntry[]; publishedAt: string
     const name = clean(row.NameAlias_WholeName);
     if (name) builder.addName(name, builder.nameCount === 0 ? 'primary' : 'strong');
 
+    const circa = clean(row.BirthDate_Circa).toUpperCase() === 'YES';
     const birthDate = clean(row.BirthDate_BirthDate);
     if (/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) builder.addDate(birthDate);
-    const year = Number(clean(row.BirthDate_Year));
-    if (year) builder.addYears([year]);
+    const year = Number(clean(row.BirthDate_Year)) || (circa ? Number(birthDate.slice(0, 4)) : 0);
+    if (year) builder.addYears(circa ? aroundYears([year]) : [year]);
     const from = Number(clean(row.BirthDate_YearRangeFrom));
     const to = Number(clean(row.BirthDate_YearRangeTo));
     if (from && to && to >= from && to - from <= 10) builder.addYears(Array.from({ length: to - from + 1 }, (_, i) => from + i));

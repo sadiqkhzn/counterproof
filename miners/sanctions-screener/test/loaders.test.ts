@@ -89,3 +89,29 @@ test('only web links from list data are kept as notice links, upgraded to https'
   const eu = loadEu(fixture('eu.csv')).entries;
   assert.ok(eu.every((e) => e.notice === null || e.notice.startsWith('https://')));
 });
+
+test('approximate birth years are kept as a range of two years either side', () => {
+  const approxUn = fixture('un.xml').replace('<TYPE_OF_DATE>EXACT</TYPE_OF_DATE>', '<TYPE_OF_DATE>APPROXIMATELY</TYPE_OF_DATE>');
+  const katanga = loadUn(approxUn).entries.find((e) => e.subjectType === 'individual')!;
+  assert.deepEqual(katanga.birthDates, [], 'an approximate date is not an exact date');
+  assert.deepEqual([...katanga.birthYears].sort(), [1976, 1977, 1978, 1979, 1980]);
+
+  const sdn = fixture('ofac_sdn.csv', 'latin1').replace('DOB 28 Apr 1937', 'DOB circa 1937');
+  const saddam = loadOfac({ sdn, alt: fixture('ofac_alt.csv', 'latin1'), comments: fixture('ofac_comments.csv', 'latin1') }).find((e) => e.names[0]?.value === 'AL-TIKRITI, Saddam Hussein')!;
+  assert.ok([1935, 1939].every((y) => saddam.birthYears.includes(y)));
+  assert.ok(!saddam.birthDates.some((d) => d.startsWith('1937-04-28')));
+
+  const [header, ...rows] = fixture('eu.csv').split('\n');
+  const columns = header!.split(';');
+  const circa = columns.indexOf('BirthDate_Circa');
+  const id = columns.indexOf('Entity_LogicalId');
+  const birthYear = columns.indexOf('BirthDate_Year');
+  const eu = [header, ...rows.map((row) => {
+    const cells = row.split(';');
+    if (cells.length !== columns.length || cells[id] !== '13' || !cells[birthYear]) return row;
+    cells[circa] = 'YES';
+    return cells.join(';');
+  })].join('\n');
+  const euSaddam = loadEu(eu).entries.find((e) => e.key === 'EU:13')!;
+  assert.ok([1935, 1939].every((y) => euSaddam.birthYears.includes(y)));
+});

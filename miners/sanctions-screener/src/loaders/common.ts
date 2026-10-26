@@ -36,6 +36,14 @@ export function yearsInText(text: string): number[] {
   return [...years];
 }
 
+// An approximate birth year ("DOB circa 1960", UN "APPROXIMATELY", EU circa) is kept as a small range, so a nearby
+// real year is not counted as contradicting the listing.
+export const APPROXIMATE_YEAR_SLACK = 2;
+
+export function aroundYears(years: number[]): number[] {
+  return [...new Set(years.flatMap((y) => Array.from({ length: 2 * APPROXIMATE_YEAR_SLACK + 1 }, (_, i) => y - APPROXIMATE_YEAR_SLACK + i)))];
+}
+
 export function exactDatesInText(text: string): string[] {
   const dates = new Set<string>();
   for (const match of text.matchAll(/\b(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4})\b/g)) {

@@ -1,6 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 import type { ListEntry, NameStrength } from '../types.ts';
-import { EntryBuilder, identifier } from './common.ts';
+import { aroundYears, EntryBuilder, identifier } from './common.ts';
 
 type Node = Record<string, unknown>;
 
@@ -61,8 +61,13 @@ export function loadUn(xml: string): { entries: ListEntry[]; publishedAt: string
     }
     for (const dob of list(person.INDIVIDUAL_DATE_OF_BIRTH)) {
       const date = text(dob.DATE);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) builder.addDate(date);
       const year = Number(text(dob.YEAR));
+      if (text(dob.TYPE_OF_DATE).toUpperCase() === 'APPROXIMATELY') {
+        const approx = year || Number(date.slice(0, 4));
+        if (approx) builder.addYears(aroundYears([approx]));
+        continue;
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) builder.addDate(date);
       if (year) builder.addYears([year]);
       const from = Number(text(dob.FROM_YEAR));
       const to = Number(text(dob.TO_YEAR));
