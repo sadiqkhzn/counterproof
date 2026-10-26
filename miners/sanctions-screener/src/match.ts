@@ -90,9 +90,11 @@ function round(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
+// Ships and aircraft are entities: the EU and UN lists have no vessel type and file ships as entities.
+const ASSET_OR_ENTITY = new Set<SubjectType>(['entity', 'vessel', 'aircraft']);
+
 function typesCompatible(query: SubjectType, listed: SubjectType): boolean {
-  if (query === listed) return true;
-  return query === 'entity' && (listed === 'vessel' || listed === 'aircraft');
+  return query === listed || (ASSET_OR_ENTITY.has(query) && ASSET_OR_ENTITY.has(listed));
 }
 
 function baseCandidate(entry: ListEntry): Omit<Candidate, 'matched_name' | 'matched_on' | 'score' | 'name_score' | 'verdict' | 'reasons'> {
@@ -115,7 +117,8 @@ function scoreName(match: IndexedName, nameScore: number, query: Query): Candida
   let corroborated = false;
 
   if (query.subjectType && !typesCompatible(query.subjectType, entry.subjectType)) {
-    score -= 0.2;
+    // A wrong type guess lowers the score but never hides an exact name: it stays at least a REVIEW.
+    score = Math.max(score - 0.2, nameScore >= THRESHOLDS.block ? THRESHOLDS.review : 0);
     reasons.push(`listed as ${entry.subjectType}, you searched for ${query.subjectType}`);
   }
 
@@ -238,14 +241,16 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
     extraTokens: Math.abs(match.tokens.length - tokensFor(match.entry).length),
   }));
   const strengthRank = { primary_name: 0, alias: 1, weak_alias: 2 } as Record<string, number>;
+  const verdictRank = { BLOCK: 2, REVIEW: 1, CLEAR: 0 } as const;
   scored.sort(
     (a, b) =>
+      verdictRank[b.candidate.verdict] - verdictRank[a.candidate.verdict] ||
       b.candidate.score - a.candidate.score ||
       a.extraTokens - b.extraTokens ||
       (strengthRank[a.candidate.matched_on] ?? 3) - (strengthRank[b.candidate.matched_on] ?? 3),
   );
   const ranked = scored.map((s) => s.candidate);
-  const hits = ranked.filter((c) => c.verdict !== 'CLEAR').slice(0, MAX_CANDIDATES);
+  const hits = ranked.filter((c) => c.verdict !== 'CLEAR');
   const nearMisses = ranked
     .filter((c) => c.verdict === 'CLEAR')
     .slice(0, MAX_NEAR_MISSES)
@@ -287,7 +292,8 @@ export function screen(index: ScreeningIndex, query: Query): ScreeningResult {
     confidence,
     summary: summarize(label, hits, detected.value),
     regimes,
-    candidates: hits,
+    // The label and per-list results above use every hit; only the list shown is capped.
+    candidates: hits.slice(0, MAX_CANDIDATES),
     near_misses: nearMisses,
   };
 }

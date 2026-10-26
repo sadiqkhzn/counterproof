@@ -157,3 +157,25 @@ test('a listed address on a chain with no pattern of its own (Monero) is matched
   assert.equal(r.input.detected_as, 'crypto address');
   assert.equal(screen(index, { input: 'A'.repeat(30) }).input.detected_as, 'name', 'an unlisted long token is still screened as a name');
 });
+
+test('a ship filed as an entity is still found when searched as a vessel', () => {
+  const idx = new ScreeningIndex([listing('EU', '501', 'entity', 'SEA STAR TANKER')]);
+  assert.equal(screen(idx, { input: 'Sea Star Tanker', subjectType: 'vessel' }).label, 'BLOCK');
+});
+
+test('a wrong type guess never turns an exact name into CLEAR', () => {
+  const idx = new ScreeningIndex([listing('US', '502', 'entity', 'ZEPHYR TRADING HOLDINGS')]);
+  const r = screen(idx, { input: 'Zephyr Trading Holdings', subjectType: 'individual' });
+  assert.equal(r.label, 'REVIEW');
+  assert.match(r.candidates[0]!.reasons.join(' '), /listed as entity, you searched for individual/);
+});
+
+test('a confirmed match is never pushed out by ten name-only matches', () => {
+  const many = Array.from({ length: 12 }, (_, i) => listing('US', `6${i}`, 'individual', 'HASSAN, Ali'));
+  const confirmed = listing('UK', '700', 'individual', 'Ali HASSAN', { birthYears: [1970], nationalities: ['IQ'] });
+  const r = screen(new ScreeningIndex([...many, confirmed]), { input: 'Ali Hassan', birthYear: 1970, nationality: 'Iraq' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.regimes.UK, 'match');
+  assert.equal(r.candidates[0]!.regime, 'UK', 'the BLOCK is shown first');
+  assert.equal(r.candidates.length, 10, 'the shown list is still capped');
+});
