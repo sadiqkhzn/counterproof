@@ -16,23 +16,36 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const badge = (label) => el('span', { class: `badge ${label ?? 'NONE'}`, text: label ?? 'NOT CHECKED' });
+// Stagger order for entrance motion; the stylesheet turns it off under prefers-reduced-motion.
+const order = (nodes) => nodes.filter(Boolean).map((node, i) => (node.style.setProperty('--i', String(i)), node));
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const date = (iso) => (iso ? String(iso).slice(0, 10) : 'unknown');
+const stamp = (iso) => (iso ? `${String(iso).slice(0, 16).replace('T', ' ')} UTC` : 'unknown');
 const shortHex = (value, n = 10) => (value && value.length > n + 4 ? `${value.slice(0, n)}…${value.slice(-4)}` : value ?? '');
+const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const tag = (label) => el('span', { class: `tag ${label ?? 'NONE'}`, text: label ?? 'NOT CHECKED' });
+
 const REGIME_NAMES = { US: 'United States (OFAC)', UN: 'United Nations', EU: 'European Union', UK: 'United Kingdom' };
+const REGIME_BODY = { US: 'OFAC', UN: 'Security Council', EU: 'FSF', UK: 'FCDO' };
 const REGIME_STATE = { match: 'Listed', possible: 'Possible match', clear: 'Not listed', unavailable: 'Not checked' };
+const TYPE_NAMES = { individual: 'person', entity: 'company', vessel: 'vessel', aircraft: 'aircraft' };
+const MATCHED_ON = { primary_name: 'primary name', alias: 'alias', weak_alias: 'weak alias' };
 
 // --- status ----------------------------------------------------------------------------------------------------
 
 async function loadStatus() {
+  const target = $('#status');
   try {
     const status = await (await fetch('/api/status')).json();
     const lists = status.lists?.lists ?? [];
-    const text = lists.length ? `Lists: ${lists.map((l) => `${l.regime} ${date(l.published_at)}`).join(' · ')}` : 'Lists unavailable';
-    const wallet = status.telegraph?.wallet ? ` · Telegraph wallet ${shortHex(status.telegraph.wallet, 6)}` : '';
-    $('#status').textContent = text + wallet;
+    target.textContent = lists.length ? `Lists  ${lists.map((l) => `${l.regime} ${date(l.published_at)}`).join(' · ')}` : 'Lists unavailable';
+    if (status.telegraph?.wallet) target.textContent += ` · Telegraph wallet ${shortHex(status.telegraph.wallet, 6)}`;
+    target.classList.add(lists.length ? 'live' : 'down');
   } catch {
-    $('#status').textContent = 'Status unavailable';
+    target.textContent = 'Status unavailable';
+    target.classList.add('down');
   }
 }
 
@@ -43,16 +56,25 @@ const form = $('#check-form');
 const syncType = () => form.classList.toggle('person', form.elements.type.value === 'individual');
 form.addEventListener('change', syncType);
 
-for (const chip of document.querySelectorAll('.chip')) {
-  chip.addEventListener('click', () => {
-    form.elements.input.value = chip.dataset.input;
-    form.elements.type.value = chip.dataset.type ?? '';
-    form.elements.dob.value = chip.dataset.dob ?? '';
-    form.elements.nationality.value = chip.dataset.nationality ?? '';
+for (const button of document.querySelectorAll('.case')) {
+  button.addEventListener('click', () => {
+    form.elements.input.value = button.dataset.input;
+    form.elements.type.value = button.dataset.type ?? '';
+    form.elements.dob.value = button.dataset.dob ?? '';
+    form.elements.nationality.value = button.dataset.nationality ?? '';
     syncType();
     form.requestSubmit();
   });
 }
+
+// "/" jumps to the search box from anywhere that is not itself a text field.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  event.preventDefault();
+  form.elements.input.focus();
+  form.elements.input.select();
+});
 
 function progressSteps(input, type) {
   const steps = ['Screening the US, UN, EU and UK lists…'];
@@ -100,130 +122,190 @@ form.addEventListener('submit', async (event) => {
 
 function renderResult({ pack, coverage, company }) {
   const result = $('#result');
-  const sections = [
-    renderVerdict(pack),
-    renderRegimes(pack.screening.regimes),
-    renderMatches(pack.screening),
-    pack.ownership ? renderOwnership(pack.ownership, company) : null,
-    pack.exposure ? renderExposure(pack.exposure) : null,
-    pack.purchases.length ? renderPurchases(pack.purchases) : null,
-    renderEvidence(pack, coverage),
-  ];
-  // replaceChildren would print a null as the text "null"
-  result.replaceChildren(...sections.filter(Boolean));
+  // A section's summary that is already the verdict's deciding reason is not repeated under it.
+  const decided = splitReason(pack.verdict.reasons[0] ?? '').text;
+  const summary = (text) => (text === decided ? null : el('p', { class: 'summary', text: sentence(text) }));
+  const parts = [
+    ['Sanctions lists', renderMatches(pack.screening, summary)],
+    pack.ownership ? ['Ownership', renderOwnership(pack.ownership, company, summary)] : null,
+    pack.exposure ? ['Wallet exposure', renderExposure(pack.exposure, summary)] : null,
+    pack.purchases.length ? ['Second opinion', renderPurchases(pack.purchases)] : null,
+    ['Evidence', renderEvidence(pack, coverage)],
+  ].filter(Boolean);
+  const sections = parts.map(([title, body], i) =>
+    el('section', { class: 'section', 'aria-label': title },
+      el('div', { class: 'section-head' }, el('span', { class: 'section-n', text: String(i + 1).padStart(2, '0') }), el('h3', { text: title })),
+      el('div', { class: 'section-body' }, body)));
+
+  result.className = `report ${pack.verdict.label}`;
+  result.replaceChildren(
+    el('header', { class: 'report-meta' },
+      el('span', { text: `Audit pack v${pack.version}` }),
+      el('span', { text: `Sealed ${stamp(pack.created_at)} · ${shortHex(pack.digest, 15)}` })),
+    el('div', { class: 'report-inner' }, order([...renderVerdict(pack), ...sections])));
   result.hidden = false;
-  result.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  result.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+}
+
+const VERDICT_NEXT = {
+  BLOCK: 'A strong match on an official sanctions list decided this result. Do not proceed without legal advice.',
+  REVIEW: 'Something needs a human look before you proceed.',
+  CLEAR: 'Nothing found on the lists, owners or counterparties checked.',
+};
+
+// The engine writes each reason as "Part: finding", deciding finding first, then "Not checked (part): note" for gaps.
+function splitReason(reason) {
+  const m = /^([A-Z][A-Za-z ]{1,30}): ([\s\S]+)$/.exec(reason);
+  return m ? { part: m[1], text: m[2] } : { part: null, text: reason };
 }
 
 function renderVerdict(pack) {
-  const help = {
-    BLOCK: 'Confirmed on a sanctions list. Do not proceed without legal advice.',
-    REVIEW: 'Something needs a human look before you proceed.',
-    CLEAR: 'Nothing found on the lists, owners or counterparties checked.',
-  };
-  return el('div', { class: `verdict ${pack.verdict.label}` },
-    el('div', { class: 'verdict-head' },
-      el('span', { class: 'verdict-label', text: pack.verdict.label }),
-      el('span', { class: 'verdict-subject', text: pack.subject.input })),
-    el('div', { text: help[pack.verdict.label] }),
-    el('ul', {}, pack.verdict.reasons.map((reason) => el('li', { text: reason }))));
+  const { label, reasons } = pack.verdict;
+  const gaps = reasons.filter((r) => r.startsWith('Not checked'));
+  const [deciding, ...others] = reasons.filter((r) => !r.startsWith('Not checked')).map(splitReason);
+  // detected_as is the screener's label for an identifier ("LEI", "EVM address", "IMO number") or "name"
+  const detected = pack.screening.input?.detected_as;
+  const checkedBy = detected === 'name' ? [TYPE_NAMES[pack.subject.type], 'name'].filter(Boolean).join(' ') : detected;
+  const regimes = pack.screening.regimes;
+  const word = `${label.charAt(0)}${label.slice(1).toLowerCase()}.`;
+
+  return [
+    el('div', { class: 'verdict' },
+      el('h2', { class: 'verdict-word', 'aria-label': `Verdict: ${label}`, text: word }),
+      el('div', { class: 'verdict-side' },
+        el('p', { class: 'verdict-subject', text: pack.subject.input }),
+        el('span', { class: 'verdict-kind', text: [checkedBy && `Checked by ${checkedBy}`, `screened ${stamp(pack.screening.screened_at || pack.created_at)}`].filter(Boolean).join(' · ') }))),
+    deciding ? el('div', { class: 'verdict-decided' },
+      el('p', { class: 'label', text: deciding.part ? (label === 'CLEAR' ? deciding.part : `Decided by ${deciding.part.toLowerCase()}`) : 'Finding' }),
+      el('p', { class: 'verdict-reason', text: sentence(deciding.text) }),
+      el('p', { class: 'verdict-next' }, `${VERDICT_NEXT[label]} `, el('span', { class: 'muted', text: 'Information, not legal clearance.' }))) : null,
+    el('div', { class: 'regimes-block' },
+      el('p', { class: 'label regimes-title', id: 'regimes-title', text: 'This subject itself, on each list' }),
+      el('dl', { class: 'regimes', 'aria-labelledby': 'regimes-title' },
+        Object.keys(REGIME_NAMES).map((key) =>
+          el('div', { class: `regime is-${regimes[key] ?? 'unavailable'}` },
+            el('dt', { title: REGIME_NAMES[key] }, el('span', { 'aria-hidden': 'true' }, key, el('span', { class: 'regime-body', text: ` · ${REGIME_BODY[key]}` })), el('span', { class: 'sr-only', text: REGIME_NAMES[key] })),
+            el('dd', {}, el('span', { class: 'mark', 'aria-hidden': 'true' }), el('span', { text: REGIME_STATE[regimes[key]] ?? regimes[key] })))))),
+    gaps.length ? el('div', { class: 'gaps', role: 'note' },
+      el('strong', { text: 'Not everything could be checked.' }),
+      el('ul', {}, gaps.map((g) => el('li', { text: g.replace(/^Not checked \(([^)]+)\): (?:\1 not checked: )?/, (_, part) => `${sentence(part)}: `) })))) : null,
+    others.length ? el('details', { class: 'others' },
+      el('summary', { text: `Other findings (${others.length})` }),
+      el('ul', { class: 'hit-reasons' }, others.map((r) => el('li', {}, r.part ? el('b', { text: `${r.part}: ` }) : null, sentence(r.text))))) : null,
+  ];
 }
 
-function renderRegimes(regimes) {
-  return el('div', { class: 'regimes' },
-    Object.entries(REGIME_NAMES).map(([key, name]) =>
-      el('div', { class: `regime ${regimes[key]}` }, el('b', { text: name }), el('span', { text: REGIME_STATE[regimes[key]] ?? regimes[key] }))));
+function renderHit(candidate) {
+  const score = Math.round((candidate.score ?? 0) * 100);
+  return el('li', { class: 'hit' },
+    el('div', { class: 'hit-score', title: `Score ${candidate.score}` }, `${score}%`, el('small', { 'aria-hidden': 'true' }, el('i', { style: `width:${score}%` }))),
+    el('div', {},
+      el('div', { class: 'hit-head' },
+        el('span', { class: 'hit-name', text: candidate.matched_name ?? candidate.source_id ?? 'Listed entry' }),
+        el('span', { class: `hit-verdict ${candidate.verdict}`, text: candidate.verdict })),
+      el('div', { class: 'hit-meta', text: [
+        `${candidate.regime} list`,
+        MATCHED_ON[candidate.matched_on] ?? (candidate.matched_on ? `${candidate.matched_on} match` : null),
+        candidate.programmes?.length ? candidate.programmes.join(', ') : null,
+        candidate.listed_on ? `listed ${date(candidate.listed_on)}` : null,
+      ].filter(Boolean).join(' · ') }),
+      el('ul', {}, candidate.reasons.map((reason) => el('li', { text: reason }))),
+      candidate.notice ? el('a', { href: candidate.notice, target: '_blank', rel: 'noopener noreferrer', text: 'Official listing ↗' }) : null));
 }
 
-function renderMatch(candidate) {
-  return el('div', { class: 'match' },
-    el('div', { class: 'match-head' },
-      badge(candidate.verdict),
-      el('span', { class: 'match-name', text: candidate.matched_name ?? candidate.source_id }),
-      el('span', { class: 'muted', text: `${candidate.regime} list` }),
-      el('span', { class: 'score', title: `score ${candidate.score}` }, el('i', { style: `width:${Math.round(candidate.score * 100)}%` }))),
-    candidate.programmes?.length ? el('div', { class: 'muted', text: `Programmes: ${candidate.programmes.join(', ')}${candidate.listed_on ? ` · listed ${date(candidate.listed_on)}` : ''}` }) : null,
-    el('ul', {}, candidate.reasons.map((reason) => el('li', { text: reason }))),
-    candidate.notice ? el('a', { href: candidate.notice, target: '_blank', rel: 'noopener noreferrer', text: 'Official listing →' }) : null);
-}
-
-function renderMatches(screening) {
-  const card = el('section', { class: 'card' },
-    el('h2', { text: 'Sanctions lists' }),
-    el('p', { class: 'muted', text: screening.summary }));
-  if (screening.candidates.length) card.append(...screening.candidates.map(renderMatch));
+function renderMatches(screening, summary) {
+  const hasHits = screening.candidates.length || screening.near_misses.length;
+  const body = [hasHits ? summary(screening.summary) : el('p', { class: 'summary', text: sentence(screening.summary) })];
+  if (screening.candidates.length) body.push(el('ol', { class: 'hits' }, screening.candidates.map(renderHit)));
   if (screening.near_misses.length) {
-    card.append(el('details', {},
-      el('summary', { text: `Why ${screening.near_misses.length} similar name${screening.near_misses.length > 1 ? 's are' : ' is'} not a match` }),
-      ...screening.near_misses.map(renderMatch)));
+    const n = screening.near_misses.length;
+    body.push(el('details', {},
+      el('summary', { text: `Why ${n} similar name${n > 1 ? 's are' : ' is'} not a match` }),
+      el('ol', { class: 'hits' }, screening.near_misses.map(renderHit))));
   }
-  return card;
+  return body;
 }
 
-function renderOwnership(ownership, company) {
-  const chain = el('ol', { class: 'chain' });
-  for (const node of ownership.nodes) {
+function renderOwnership(ownership, company, summary) {
+  const links = ownership.nodes.map((node, i) => {
     const hits = node.checks.filter((c) => c.label !== 'CLEAR');
-    chain.append(el('li', { class: 'node' },
-      badge(node.label),
+    const regimes = [...new Set(hits.flatMap((h) => h.matches.map((m) => m.regime)))];
+    const kind = node.label === 'BLOCK' ? 'hit-node' : node.label === 'REVIEW' ? 'possible-node' : '';
+    return el('li', { class: ['link', i === 0 ? 'subject' : '', kind].filter(Boolean).join(' ') },
+      el('span', { class: 'node-mark', 'aria-hidden': 'true' }),
       el('div', {},
+        el('div', { class: 'node-role', text: node.role }),
         el('div', { class: 'node-name', text: node.record.legalName }),
-        el('div', { class: 'node-meta muted', text: [node.role, node.record.lei, node.record.jurisdiction, ...node.record.otherNames.slice(0, 2).map((n) => n.name)].filter(Boolean).join(' · ') }),
-        hits.length ? el('div', { class: 'node-meta', text: `Matched via ${hits.map((h) => `${h.via} “${h.query}”`).join(', ')}` }) : null)));
-  }
-  return el('section', { class: 'card' },
-    el('h2', { text: 'Ownership' }),
-    el('p', { class: 'muted', text: ownership.summary }),
+        el('div', { class: 'node-meta', text: [`LEI ${node.record.lei}`, node.record.jurisdiction, ...node.record.otherNames.slice(0, 2).map((n) => n.name)].filter(Boolean).join(' · ') }),
+        hits.length ? el('div', { class: 'node-flag', text: [
+          node.label === 'BLOCK' ? 'On a sanctions list' : 'Possible sanctions match',
+          `matched by ${hits.map((h) => (h.via === 'LEI' ? 'LEI' : `name “${h.query}”`)).join(', ')}`,
+          regimes.length ? regimes.join(', ') : null,
+        ].filter(Boolean).join(' · ') }) : null));
+  });
+  return [
+    summary(ownership.summary),
     company?.ambiguous ? el('p', { class: 'muted', text: `Matched in GLEIF as ${company.legalName} (${company.lei}). Other companies have similar names: enter the LEI to be exact.` }) : null,
-    chain);
+    el('ol', { class: 'chain', 'aria-label': 'Ownership chain, from the company up to its owners' }, links),
+  ];
 }
 
-function renderExposure(exposure) {
+function renderExposure(exposure, summary) {
   const rows = exposure.flagged.map((c) => el('tr', {},
-    el('td', { class: 'mono', text: shortHex(c.address, 12) }),
+    el('td', { class: 'mono', title: c.address, text: shortHex(c.address, 12) }),
     el('td', { text: c.matches[0]?.matched_name ?? '' }),
     el('td', { text: [c.sentTo ? `sent ${c.sentTo}×` : '', c.receivedFrom ? `received ${c.receivedFrom}×` : ''].filter(Boolean).join(', ') }),
-    el('td', { text: date(c.lastSeen) })));
-  return el('section', { class: 'card' },
-    el('h2', { text: 'Wallet exposure' }),
-    el('p', { class: 'muted', text: exposure.summary }),
+    el('td', { class: 'mono', text: date(c.lastSeen) })));
+  const cov = exposure.coverage;
+  return [
+    summary(exposure.summary),
+    cov ? el('p', { class: 'digest', text: `${plural(cov.screened, 'counterparty', 'counterparties')} screened from ${plural(cov.transfers, 'transfer')}${cov.since ? ` since ${date(cov.since)}` : ''}` }) : null,
     rows.length ? el('div', { class: 'table-scroll' }, el('table', {},
-      el('thead', {}, el('tr', {}, ['Counterparty', 'Listed as', 'Direction', 'Last seen'].map((h) => el('th', { text: h })))),
-      el('tbody', {}, rows))) : null);
+      el('thead', {}, el('tr', {}, ['Counterparty', 'Listed as', 'Direction', 'Last seen'].map((h) => el('th', { scope: 'col', text: h })))),
+      el('tbody', {}, rows))) : null,
+  ];
 }
 
 function renderPurchases(purchases) {
-  return el('section', { class: 'card' },
-    el('h2', { text: 'Second opinion from the Telegraph network' }),
-    el('p', { class: 'muted', text: 'Bought automatically from another sanctions miner and sealed into the pack with its signal hash, so anyone can check it was really served.' }),
-    ...purchases.map((p) => el('div', { class: 'match' },
-      el('div', { class: 'match-head' },
-        el('span', { class: 'match-name', text: p.miner_name || `miner ${p.miner_id}` }),
-        el('span', { class: 'muted', text: `${p.intent ?? ''} · $${Number(p.cost_usd).toFixed(2)} test USDC` })),
-      el('div', { class: 'digest', text: `signal ${p.signal_hash ?? 'none'}${p.receipt_hash ? ` · receipt ${p.receipt_hash}` : ''}` }),
-      el('details', {}, el('summary', { text: 'Their answer' }), el('pre', { class: 'digest', text: JSON.stringify(p.result, null, 2).slice(0, 4000) })))));
+  return [
+    el('p', { class: 'summary', text: 'Bought from another sanctions miner on the Telegraph network and sealed into the pack with its signal hash, so anyone can check it was really served.' }),
+    ...purchases.map((p) => el('div', { class: 'opinion' },
+      el('span', { class: 'opinion-name', text: p.miner_name || `miner ${p.miner_id}` }),
+      el('span', { class: 'hit-meta', text: [p.intent, `$${Number(p.cost_usd).toFixed(2)} test USDC`].filter(Boolean).join(' · ') }),
+      el('span', { class: 'digest', text: `signal ${p.signal_hash ?? 'none'}${p.receipt_hash ? ` · receipt ${p.receipt_hash}` : ''}` }),
+      el('details', {}, el('summary', { text: 'Their answer' }), el('pre', { class: 'digest', text: JSON.stringify(p.result, null, 2).slice(0, 4000) })))),
+  ];
 }
 
 function renderEvidence(pack, coverage) {
   const listRows = pack.lists.map((l) => el('tr', {},
     el('td', { text: REGIME_NAMES[l.regime] ?? l.regime }),
-    el('td', { text: date(l.published_at) }),
-    el('td', { text: String(l.entries) }),
-    el('td', { class: 'mono', text: shortHex(l.sha256, 16) })));
+    el('td', { class: 'mono', text: date(l.published_at) }),
+    el('td', { class: 'num', text: Number(l.entries).toLocaleString('en') }),
+    el('td', { class: 'mono', title: l.sha256, text: shortHex(l.sha256, 16) })));
+  const hex = String(pack.digest).replace(/^sha256:/, '');
+  const groups = hex.match(/.{1,8}/g) ?? [hex];
+  const seal = el('div', { class: 'seal' },
+    el('div', { class: 'seal-head' },
+      el('span', { class: 'label', text: 'Seal · SHA-256 of the canonical pack' }),
+      el('span', { class: 'label', text: stamp(pack.created_at) })),
+    el('code', { class: 'seal-digest', 'aria-label': `Seal ${pack.digest}` }, groups.map((g) => el('span', { text: g }))));
   const out = el('div');
-  return el('section', { class: 'card' },
-    el('h2', { text: 'Evidence' }),
-    el('p', { class: 'muted', text: 'The exact list versions used, what was and was not checked, and the seal of this audit pack.' }),
-    el('div', { class: 'table-scroll' }, el('table', {},
-      el('thead', {}, el('tr', {}, ['List', 'Published', 'Entries', 'SHA-256'].map((h) => el('th', { text: h })))),
-      el('tbody', {}, listRows))),
-    el('ul', { class: 'coverage' }, coverage.map((c) => el('li', {}, el('b', { text: c.part }), `${c.status} — ${c.note}`))),
-    el('p', { class: 'digest', text: `Sealed ${pack.created_at} · ${pack.digest}` }),
-    el('div', { class: 'evidence-actions' },
-      el('button', { class: 'btn primary', type: 'button', text: 'Download audit pack', onclick: () => download(pack) }),
-      el('button', { class: 'btn', type: 'button', text: 'Watch', title: 'Screen again whenever a sanctions list changes', onclick: (e) => watch(e.currentTarget) }),
-      el('button', { class: 'btn', type: 'button', text: 'Verify this pack', onclick: () => verify(pack, out) })),
+  seal.append(el('div', { class: 'actions' },
+    el('button', { class: 'btn primary', type: 'button', text: 'Download pack', onclick: () => download(pack) }),
+    el('button', { class: 'btn', type: 'button', text: 'Verify this pack', onclick: () => verifyWithServer(pack, out) }),
+    el('button', { class: 'btn', type: 'button', text: 'Watch', title: 'Screen again whenever a sanctions list changes', onclick: (e) => watch(e.currentTarget) })),
     out);
+  return [
+    el('p', { class: 'summary', text: 'The exact list versions used, what was and was not checked, and the seal of this audit pack.' }),
+    el('div', { class: 'table-scroll' }, el('table', {},
+      el('thead', {}, el('tr', {}, [['List'], ['Published'], ['Entries', 'num'], ['SHA-256']].map(([h, c]) => el('th', { scope: 'col', class: c, text: h })))),
+      el('tbody', {}, listRows))),
+    el('dl', { class: 'coverage' }, coverage.flatMap((c) => [
+      el('dt', { text: c.part }),
+      el('dd', { class: c.status === 'failed' ? 'failed' : '' }, el('b', { text: c.status }), el('span', { text: c.note }))])),
+    seal,
+  ];
 }
 
 function download(pack) {
@@ -236,18 +318,21 @@ function download(pack) {
 
 // --- verify ----------------------------------------------------------------------------------------------------
 
-async function verify(pack, target) {
+const CHECK_TAG = (ok) => (ok === true ? ['pass', 'PASS'] : ok === false ? ['fail', 'FAIL'] : ['na', 'N/A']);
+const checkRow = (name, ok, detail) => {
+  const [cls, text] = CHECK_TAG(ok);
+  return el('li', {}, el('span', { class: `check-tag ${cls}`, text }), el('span', {}, el('b', { text: `${name}: ` }), detail));
+};
+
+async function verifyWithServer(pack, target) {
   target.replaceChildren(el('p', { class: 'muted', text: 'Verifying…' }));
   try {
     const response = await fetch('/api/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pack }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
-    const icon = (ok) => (ok === true ? 'CLEAR' : ok === false ? 'BLOCK' : null);
     target.replaceChildren(
-      el('p', {}, el('strong', { text: data.ok ? 'This pack verifies.' : 'This pack does NOT verify.' })),
-      el('ul', { class: 'checks' }, data.checks.map((c) => el('li', {},
-        el('span', { class: `badge ${icon(c.ok) ?? 'NONE'}`, text: c.ok === true ? 'PASS' : c.ok === false ? 'FAIL' : 'N/A' }),
-        el('span', {}, el('b', { text: `${c.name}: ` }), c.detail)))));
+      el('p', { class: 'verify-head', text: data.ok ? 'This pack verifies.' : 'This pack does NOT verify.' }),
+      el('ul', { class: 'checks' }, data.checks.map((c) => checkRow(c.name, c.ok, c.detail))));
   } catch (error) {
     target.replaceChildren(el('p', { class: 'error', text: `Could not verify: ${error.message}` }));
   }
@@ -256,11 +341,15 @@ async function verify(pack, target) {
 const drop = $('#drop');
 async function verifyFile(file) {
   if (!file) return;
+  const out = $('#verify-out');
+  let pack;
   try {
-    await verify(JSON.parse(await file.text()), $('#verify-out'));
+    pack = JSON.parse(await file.text());
   } catch {
-    $('#verify-out').replaceChildren(el('p', { class: 'error', text: 'That file is not valid JSON.' }));
+    out.replaceChildren(el('p', { class: 'error', text: 'That file is not valid JSON.' }));
+    return;
   }
+  await verifyWithServer(pack, out);
 }
 $('#pack-file').addEventListener('change', (e) => verifyFile(e.target.files[0]));
 drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
@@ -309,7 +398,7 @@ async function watch(button) {
 }
 
 function describeQuery(q) {
-  return [q.type === 'individual' ? 'person' : q.type === 'entity' ? 'company' : q.type, q.dob && `born ${q.dob}`, q.nationality].filter(Boolean).join(' · ');
+  return [TYPE_NAMES[q.type] ?? q.type, q.dob && `born ${q.dob}`, q.nationality].filter(Boolean).join(' · ');
 }
 
 async function loadWatchlist() {
@@ -323,10 +412,10 @@ async function loadWatchlist() {
     out.replaceChildren(...entries.map((entry) => {
       const last = entry.history.at(-1);
       return el('div', { class: 'watch-row' },
-        badge(entry.label),
+        tag(entry.label),
         el('div', {},
           el('div', { class: 'watch-name', text: entry.query.q }),
-          el('div', { class: 'muted', text: [describeQuery(entry.query), `last screened ${date(entry.checked_at)}`].filter(Boolean).join(' · ') }),
+          el('div', { class: 'hit-meta', text: [describeQuery(entry.query), `last screened ${date(entry.checked_at)}`].filter(Boolean).join(' · ') }),
           last ? el('div', { class: 'watch-change', text: `Changed ${last.from ?? 'new'} → ${last.to} on ${date(last.at)}` }) : null),
         el('button', {
           class: 'link-btn', type: 'button', text: 'Remove', 'aria-label': `Stop watching ${entry.query.q}`,
