@@ -142,3 +142,11 @@ test('with no type given, a company name with its legal form still matches the l
   }
   assert.equal(screen(index, { input: 'Germain Katanga' }).label, 'REVIEW', 'people are still read as people');
 });
+
+test('an address split between OFAC remarks and the overflow file is matched whole', () => {
+  // sdn.csv ends "... TRX TSbGiFzG9xFXUYgGA6Rw" and sdn_comments.csv continues "bS3jvKNpeA4c3R;".
+  const r = screen(index, { input: 'TSbGiFzG9xFXUYgGA6RwbS3jvKNpeA4c3R' });
+  assert.equal(r.label, 'BLOCK');
+  assert.equal(r.regimes.US, 'match');
+  assert.equal(screen(index, { input: 'TSbGiFzG9xFXUYgGA6Rw' }).label, 'CLEAR', 'the truncated fragment is no longer indexed');
+});

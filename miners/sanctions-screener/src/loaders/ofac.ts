@@ -35,7 +35,9 @@ function applyRemarks(builder: EntryBuilder, remarks: string): void {
 export function loadOfac(files: OfacFiles): ListEntry[] {
   const overflow = new Map<string, string>();
   for (const row of parse(files.comments, CSV_OPTIONS) as string[][]) {
-    if (row[0]) overflow.set(row[0].trim(), (overflow.get(row[0].trim()) ?? '') + ' ' + clean(row[1]));
+    // The overflow file continues the remarks exactly where sdn.csv cut them off, often mid-word or mid-address,
+    // so the pieces are joined raw, with nothing added or trimmed at the seam.
+    if (row[0]) overflow.set(row[0].trim(), (overflow.get(row[0].trim()) ?? '') + (row[1] ?? ''));
   }
 
   const builders = new Map<string, EntryBuilder>();
@@ -47,7 +49,7 @@ export function loadOfac(files: OfacFiles): ListEntry[] {
     builder.addName(name, 'primary');
     for (const programme of clean(row[3]).split(/\]\s*\[/)) builder.addProgramme(programme.replace(/[[\]]/g, ''));
     if (!blank(row[9])) builder.addNationality(row[9]!);
-    applyRemarks(builder, `${clean(row[11])} ${overflow.get(id) ?? ''}`);
+    applyRemarks(builder, clean(`${blank(row[11]) ? '' : row[11]}${overflow.get(id) ?? ''}`));
     builder.notice = `https://sanctionssearch.ofac.treas.gov/Details.aspx?id=${id}`;
     builders.set(id, builder);
   }
