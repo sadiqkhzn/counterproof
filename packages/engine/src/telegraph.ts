@@ -4,6 +4,8 @@
 // Spending is guarded here, not left to the payment library: every paid call is quoted first (the unpaid request
 // returns a free 402 challenge), and the quote must fit the per-call and daily caps before anything is signed.
 
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { FetchFn } from './gleif.ts';
 
 export const BASE_SEPOLIA = 'eip155:84532';
@@ -59,17 +61,31 @@ export class TelegraphError extends Error {
 }
 
 // Caps in micro-USDC (6 decimals): 10_000 = $0.01.
+// With a file, the day's spend survives restarts: a crash or redeploy must not reset the daily cap.
 export class SpendLimiter {
   private readonly perCall: number;
   private readonly daily: number;
   private readonly now: () => Date;
+  private readonly file: string | null;
   private day = '';
   private spentToday = 0;
 
-  constructor(options: { perCallUusdc: number; dailyUusdc: number; now?: () => Date }) {
+  constructor(options: { perCallUusdc: number; dailyUusdc: number; now?: () => Date; file?: string }) {
     this.perCall = options.perCallUusdc;
     this.daily = options.dailyUusdc;
     this.now = options.now ?? (() => new Date());
+    this.file = options.file ?? null;
+    if (this.file) {
+      try {
+        const saved = JSON.parse(readFileSync(this.file, 'utf8')) as { day?: unknown; spent?: unknown };
+        if (typeof saved.day === 'string' && isAmount(saved.spent)) {
+          this.day = saved.day;
+          this.spentToday = saved.spent;
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
   }
 
   private roll(): void {
@@ -81,19 +97,71 @@ export class SpendLimiter {
   }
 
   check(amount: number): void {
+    if (!isAmount(amount)) throw new TelegraphError('BAD_AMOUNT', `refusing to pay a non-numeric or negative amount (${String(amount)})`);
     this.roll();
     if (amount > this.perCall) throw new TelegraphError('OVER_PER_CALL_CAP', `quoted ${amount} uUSDC is over the per-call cap of ${this.perCall}`);
     if (this.spentToday + amount > this.daily) throw new TelegraphError('OVER_DAILY_CAP', `quoted ${amount} uUSDC would pass the daily cap of ${this.daily} (spent ${this.spentToday})`);
   }
 
   record(amount: number): void {
+    if (!isAmount(amount)) throw new TelegraphError('BAD_AMOUNT', `cannot record a non-numeric or negative amount (${String(amount)})`);
     this.roll();
     this.spentToday += amount;
+    if (this.file) {
+      mkdirSync(dirname(this.file), { recursive: true });
+      const temp = `${this.file}.${process.pid}.tmp`;
+      writeFileSync(temp, JSON.stringify({ day: this.day, spent: this.spentToday }), { mode: 0o600 });
+      renameSync(temp, this.file);
+    }
   }
 
   get spent(): number {
     this.roll();
     return this.spentToday;
+  }
+}
+
+const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+// The payment library signs whatever a 402 challenge asks for. The guard binds each signature to the quote this
+// client checked against its caps: same amount, payee, network, asset and scheme, or nothing is signed. Every
+// signed attempt is counted at once, whatever the paid call returns afterwards.
+export type PaymentTerms = { scheme: string; network: string; amount: string; payTo: string; asset: string };
+
+export class PaymentGuard {
+  private readonly limiter: SpendLimiter;
+  private expected: Quote | null = null;
+
+  constructor(limiter: SpendLimiter) {
+    this.limiter = limiter;
+  }
+
+  expect(quote: Quote): void {
+    this.expected = quote;
+  }
+
+  clear(): void {
+    this.expected = null;
+  }
+
+  // Returns why the payment must not be signed, or null to allow it.
+  refusal(terms: PaymentTerms): string | null {
+    const quote = this.expected;
+    if (!quote) return 'no purchase is in progress';
+    if (terms.scheme !== 'exact' || terms.network !== BASE_SEPOLIA) return `only exact payments on ${BASE_SEPOLIA} are allowed`;
+    if (!/^\d+$/.test(terms.amount) || Number(terms.amount) !== quote.amountUusdc) return `amount ${terms.amount} differs from the quoted ${quote.amountUusdc}`;
+    if (terms.payTo.toLowerCase() !== quote.payTo.toLowerCase()) return 'pay-to address differs from the quote';
+    if (terms.asset.toLowerCase() !== quote.asset.toLowerCase()) return 'asset differs from the quote';
+    try {
+      this.limiter.check(quote.amountUusdc);
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return null;
+  }
+
+  signed(terms: PaymentTerms): void {
+    this.limiter.record(Number(terms.amount));
   }
 }
 
@@ -110,7 +178,8 @@ type Challenge = { accepts?: { scheme: string; network: string; amount: string; 
 
 export function quoteFromChallenge(header: string | null): Quote | null {
   const option = decodeBase64Json<Challenge>(header)?.accepts?.find((a) => a.scheme === 'exact' && a.network === BASE_SEPOLIA);
-  return option ? { amountUusdc: Number(option.amount), payTo: option.payTo, network: option.network, asset: option.asset ?? '' } : null;
+  if (!option || !/^\d+$/.test(String(option.amount)) || !option.asset) return null;
+  return { amountUusdc: Number(option.amount), payTo: option.payTo, network: option.network, asset: option.asset };
 }
 
 type AskBody = {
@@ -126,11 +195,15 @@ export class TelegraphClient {
   private readonly fetchFn: FetchFn;
   private readonly payingFetch: FetchFn | null;
   private readonly limiter: SpendLimiter;
+  private readonly guard: PaymentGuard | null;
   private readonly sleep: (ms: number) => Promise<void>;
   // One payment at a time from this wallet: concurrent x402 payments collide on the nonce.
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(options: { nodeUrl?: string; fetchFn?: FetchFn; payingFetch?: FetchFn | null; limiter: SpendLimiter; sleep?: (ms: number) => Promise<void> }) {
+  // A paying fetch must come with the PaymentGuard its signer consults (see wallet.ts), or nothing binds what it signs.
+  constructor(options: { nodeUrl?: string; fetchFn?: FetchFn; payingFetch?: FetchFn | null; guard?: PaymentGuard; limiter: SpendLimiter; sleep?: (ms: number) => Promise<void> }) {
+    if (options.payingFetch && !options.guard) throw new TelegraphError('NO_GUARD', 'a paying fetch needs the PaymentGuard its signer was built with');
+    this.guard = options.guard ?? null;
     this.node = (options.nodeUrl ?? DEFAULT_NODE).replace(/\/+$/, '');
     this.fetchFn = options.fetchFn ?? fetch;
     this.payingFetch = options.payingFetch ?? null;
@@ -186,13 +259,22 @@ export class TelegraphClient {
     const started = Date.now();
     const deadline = AbortSignal.timeout(PAID_TIMEOUT_MS);
     let response: Response | null = null;
-    for (let attempt = 0; attempt <= PAYMENT_RETRIES; attempt++) {
-      response = await this.payingFetch(`${this.node}${path}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: deadline,
-      });
-      // A bare 402 after signing is a rejected settlement (usually a nonce race), not a decline: retry with a fresh one.
-      if (response.status !== 402 || attempt === PAYMENT_RETRIES) break;
-      await this.sleep(500 * (attempt + 1));
+    this.guard!.expect(quote);
+    try {
+      for (let attempt = 0; attempt <= PAYMENT_RETRIES; attempt++) {
+        response = await this.payingFetch(`${this.node}${path}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: deadline,
+        });
+        // A bare 402 after signing is a rejected settlement (usually a nonce race), not a decline: retry with a fresh one.
+        // Each retry signs again, so the guard re-checks the caps and counts it.
+        if (response.status !== 402 || attempt === PAYMENT_RETRIES) break;
+        await this.sleep(500 * (attempt + 1));
+      }
+    } catch (error) {
+      if (error instanceof TelegraphError) throw error;
+      throw new TelegraphError('PAYMENT_FAILED', `payment not completed: ${(error as Error).message}`);
+    } finally {
+      this.guard!.clear();
     }
 
     const data = (await response!.json().catch(() => null)) as AskBody | null;
@@ -201,8 +283,8 @@ export class TelegraphClient {
     if (response!.status === 422) throw new TelegraphError('PREDICTED_TO_FAIL', data?.error ?? 'request is predicted to fail', data);
     if (!response!.ok || !data) throw new TelegraphError(`HTTP_${response!.status}`, data?.error ?? `Telegraph answered HTTP ${response!.status}`, data);
 
+    // Spend was already counted when each payment was signed.
     const receipt = decodeBase64Json<Receipt>(response!.headers.get('x-telegraph-receipt'));
-    this.limiter.record(receipt ? Number(receipt.amount_uusdc) : quote.amountUusdc);
     return {
       minerId: data.miner_id ?? '',
       minerName: data.miner_name ?? '',

@@ -4,7 +4,7 @@ import { extname, join, normalize } from 'node:path';
 import { BlockscoutClient } from '../../packages/engine/src/exposure.ts';
 import { GleifClient } from '../../packages/engine/src/gleif.ts';
 import { ScreenerClient } from '../../packages/engine/src/screener.ts';
-import { SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
+import { PaymentGuard, SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
 import { ApiError, handleCheck, handleVerify, RateLimiter, requestPath, send, type AppDeps } from './api.ts';
@@ -16,9 +16,11 @@ const config = loadConfig();
 const PUBLIC_DIR = new URL('../public/', import.meta.url).pathname;
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
-const limiter = new SpendLimiter({ perCallUusdc: config.perCallUusdc, dailyUusdc: config.dailyUusdc });
-const wallet = config.walletKey ? payingFetchFromKey(config.walletKey) : null;
-const telegraph = new TelegraphClient({ nodeUrl: config.telegraphNode, payingFetch: wallet?.fetch ?? null, limiter });
+// The day's spend is kept on disk so a crash or redeploy cannot reset the daily cap.
+const limiter = new SpendLimiter({ perCallUusdc: config.perCallUusdc, dailyUusdc: config.dailyUusdc, file: config.spendFile });
+const guard = new PaymentGuard(limiter);
+const wallet = config.walletKey ? payingFetchFromKey(config.walletKey, guard) : null;
+const telegraph = new TelegraphClient({ nodeUrl: config.telegraphNode, payingFetch: wallet?.fetch ?? null, guard, limiter });
 const screener = new ScreenerClient({ baseUrl: config.screenerUrl });
 
 const deps: AppDeps = {

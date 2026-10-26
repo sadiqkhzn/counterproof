@@ -17,6 +17,7 @@ npm test
 | `MAX_PER_CALL_UUSDC` / `MAX_PER_DAY_UUSDC` | `50000` / `5000000` | Spending caps in micro-USDC ($0.05 a call, $5 a day), enforced before signing |
 | `CHECKS_PER_MINUTE` | `20` | Checks per client IP per minute |
 | `WATCHLIST_FILE` | `data/watchlist.json` | Where watchlists are kept (gitignored) |
+| `SPEND_FILE` | `data/spend.json` | Today's test-USDC spend, kept on disk so a restart cannot reset the daily cap |
 | `RESCREEN_MINUTES` | `15` | How often to look for new list versions and re-screen watched entries; `0` turns it off |
 
 API:
