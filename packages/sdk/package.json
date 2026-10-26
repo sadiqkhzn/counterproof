@@ -1,0 +1,22 @@
+{
+  "name": "@counterproof/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript client for Counterproof: sanctions, ownership and wallet-exposure checks with sealed audit packs you can verify yourself.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "README.md"],
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0"
+  }
+}
