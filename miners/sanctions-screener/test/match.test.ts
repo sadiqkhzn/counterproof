@@ -179,3 +179,17 @@ test('a confirmed match is never pushed out by ten name-only matches', () => {
   assert.equal(r.candidates[0]!.regime, 'UK', 'the BLOCK is shown first');
   assert.equal(r.candidates.length, 10, 'the shown list is still capped');
 });
+
+test('a query of many common words looks up its rarest words first and stays within budget', () => {
+  // 5 000 listings share "common", 3 500 share "frequent", and one listing has the rare word "zanzibarite".
+  const entries = [
+    ...Array.from({ length: 5_000 }, (_, i) => listing('US', `c${i}`, 'individual', `Common Person${i}`)),
+    ...Array.from({ length: 3_500 }, (_, i) => listing('UK', `f${i}`, 'individual', `Frequent Other${i}`)),
+    listing('EU', 'rare', 'individual', 'Zanzibarite Frequent Common'),
+  ];
+  const idx = new ScreeningIndex(entries);
+  const positions = idx.candidates(['frequent', 'common', 'zanzibarite']);
+  assert.ok(positions.length < 5_000, `scanned ${positions.length}`);
+  assert.ok(positions.some((p) => idx.names[p]!.entry.key === 'EU:rare'), 'the listing with the rare word is always reached');
+  assert.equal(screen(idx, { input: 'Zanzibarite Frequent Common' }).candidates[0]?.key, 'EU:rare');
+});

@@ -51,6 +51,7 @@ export const THRESHOLDS = {
 
 const MAX_CANDIDATES = 10;
 const MAX_NEAR_MISSES = 5;
+const MAX_QUERY_TOKENS = 12;
 
 function bestSimilarity(token: string, others: string[]): number {
   let best = 0;
@@ -215,8 +216,9 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
   // Listings are tokenized by their own type: company names lose legal forms ("PJSC", "Limited"), people's do not.
   // When the caller does not say what the input is, read it both ways and compare each listing with the reading
   // that matches its type, so "VTB Bank PJSC" meets "VTB BANK PUBLIC JOINT STOCK COMPANY" on equal terms.
-  const asPerson = nameTokens(value, query.subjectType === 'individual' || !query.subjectType ? 'individual' : query.subjectType);
-  const asEntity = query.subjectType ? asPerson : nameTokens(value, 'entity');
+  // At most MAX_QUERY_TOKENS words count: each extra word multiplies the comparisons for every candidate.
+  const asPerson = nameTokens(value, query.subjectType === 'individual' || !query.subjectType ? 'individual' : query.subjectType).slice(0, MAX_QUERY_TOKENS);
+  const asEntity = query.subjectType ? asPerson : nameTokens(value, 'entity').slice(0, MAX_QUERY_TOKENS);
   const tokensFor = (entry: ListEntry) => (query.subjectType || entry.subjectType === 'individual' ? asPerson : asEntity);
   if (asPerson.length === 0 && asEntity.length === 0) return { hits: [], nearMisses: [] };
   const idf = (t: string) => index.idf(t);
