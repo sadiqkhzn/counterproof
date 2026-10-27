@@ -4,6 +4,7 @@
 import type { BlockscoutClient } from './exposure.ts';
 import { walletExposure, type ExposureFinding } from './exposure.ts';
 import type { GleifClient } from './gleif.ts';
+import { legalForm } from './names.ts';
 import { ownershipChain, resolveCompany, screenOwnership, type OwnershipFinding } from './ownership.ts';
 import { buildPack, type Pack, type PackCoverage } from './pack.ts';
 import type { ScreenQuery, ScreenerClient } from './screener.ts';
@@ -56,7 +57,10 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
   // Only a name or an LEI can be looked up in the company register; an IMO number or a crypto address cannot,
   // even when the caller says it is an entity.
   const resolvable = screening.input.detected_as === 'name' || screening.input.detected_as === 'LEI';
-  const isCompany = !isWallet && resolvable && (request.type === 'entity' || LEI.test(input) || screening.input.detected_as === 'LEI');
+  // With no type chosen (the page's default), a name that ends in a legal form ("... LIMITED", "... PJSC") is a company:
+  // its owners must be followed, or an unlisted subsidiary of a sanctioned parent comes back CLEAR.
+  const looksLikeCompany = !request.type && legalForm(input) !== null;
+  const isCompany = !isWallet && resolvable && (request.type === 'entity' || looksLikeCompany || LEI.test(input) || screening.input.detected_as === 'LEI');
 
   let ownership: OwnershipFinding | null = null;
   let company: CheckOutcome['company'] = null;

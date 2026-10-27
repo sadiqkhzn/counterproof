@@ -39,6 +39,19 @@ test('a company gets sanctions and ownership; a sanctioned parent decides the ve
   assert.deepEqual(outcome.coverage.map((c) => [c.part, c.status]), [['sanctions', 'checked'], ['ownership', 'checked'], ['exposure', 'not applicable'], ['second opinion', 'not applicable']]);
 });
 
+test('with no type given, a name ending in a legal form is followed up its ownership chain', async () => {
+  const deps = {
+    screener: screener(['Bad Holding PJSC']),
+    gleif: gleif({ SUB00000000000000001: { kind: 'parent', record: rec('PAR00000000000000002', 'Bad Holding PJSC') } }),
+  };
+  const outcome = await runCheck(deps, { input: 'Alpha Shipping Limited' }, NOW);
+  assert.equal(outcome.pack.verdict.label, 'REVIEW');
+  assert.equal(outcome.coverage.find((c) => c.part === 'ownership')?.status, 'checked');
+  // A bare name could be a person; without a legal form or a chosen type it is not looked up in the company register.
+  const bare = await runCheck(deps, { input: 'Alpha Shipping' }, NOW);
+  assert.equal(bare.coverage.find((c) => c.part === 'ownership')?.status, 'not applicable');
+});
+
 test('a person gets sanctions only', async () => {
   const outcome = await runCheck({ screener: screener(), gleif: gleif({}) }, { input: 'Germain Katanga', type: 'individual' }, NOW);
   assert.deepEqual(outcome.coverage.map((c) => c.status), ['checked', 'not applicable', 'not applicable', 'not applicable']);
