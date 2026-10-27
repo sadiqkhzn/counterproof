@@ -59,13 +59,17 @@ export class SourceError extends Error {}
 // sha256) parsed by the same loader code; any change to either rebuilds it from the raw files.
 const SNAPSHOT_FILE = 'entries.json.gz';
 const LOADERS_DIR = new URL('./loaders/', import.meta.url);
-export const PARSER_FINGERPRINT = (() => {
+// Hashes the loader code as it is deployed: .ts when run from source, compiled .mjs/.js on Vercel. A directory with
+// no code files is an error, not an empty hash that would never change.
+export function codeFingerprint(dir: URL): string {
+  const files = readdirSync(dir).filter((f) => /\.(?:ts|mts|js|mjs)$/.test(f) && !f.endsWith('.d.ts')).sort();
+  if (files.length === 0) throw new Error(`no loader code found in ${dir.pathname}`);
   const hash = createHash('sha256');
-  for (const name of readdirSync(LOADERS_DIR).filter((f) => f.endsWith('.ts')).sort()) {
-    hash.update(name).update(readFileSync(new URL(name, LOADERS_DIR)));
-  }
+  for (const name of files) hash.update(name).update(readFileSync(new URL(name, dir)));
   return hash.digest('hex');
-})();
+}
+
+export const PARSER_FINGERPRINT = codeFingerprint(LOADERS_DIR);
 
 type EntrySnapshot = { sha256: string; parser: string; entries: ListEntry[] };
 

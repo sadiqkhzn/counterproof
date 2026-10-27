@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { ListStore, PARSER_FINGERPRINT, SOURCES, SourceError } from '../src/sources.ts';
+import { codeFingerprint, ListStore, PARSER_FINGERPRINT, SOURCES, SourceError } from '../src/sources.ts';
 import { fixture } from './helpers.ts';
 
 const UN_XML = fixture('un.xml');
@@ -162,4 +162,16 @@ test('a saved snapshot is ignored when the raw files or the parsing code differ,
     assert.deepEqual((await reload()).entries, entries);
     // The rebuilt snapshot is the real one again.
     assert.equal(JSON.parse(gunzipSync(await readFile(snapshotPath(dir))).toString('utf8')).sha256, status.sha256);
+  }));
+
+test('the loader fingerprint covers compiled code too, and changes when the code does', () =>
+  withStore(async (dir) => {
+    const loaders = join(dir, 'loaders');
+    await mkdir(loaders);
+    const url = new URL(`file://${loaders}/`);
+    await assert.rejects(async () => codeFingerprint(url), /no loader code/);
+    await writeFile(join(loaders, 'eu.mjs'), 'export const a = 1;');
+    const first = codeFingerprint(url);
+    await writeFile(join(loaders, 'eu.mjs'), 'export const a = 2;');
+    assert.notEqual(codeFingerprint(url), first);
   }));
