@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ListStore, SOURCES, SourceError } from '../src/sources.ts';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { ListStore, PARSER_FINGERPRINT, SOURCES, SourceError } from '../src/sources.ts';
 import { fixture } from './helpers.ts';
 
 const UN_XML = fixture('un.xml');
@@ -126,4 +127,39 @@ test('a first download below the floor for that list is refused', () =>
     const { fn } = fakeFetch(() => new Response(UN_XML));
     const store = new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0 });
     await assert.rejects(store.load('UN', NOW), /only 2 entries \(expected at least 250\)/);
+  }));
+
+const LATER = new Date(NOW.getTime() + 60_000);
+const snapshotPath = (dir: string) => join(dir, 'UN', 'entries.json.gz');
+
+test('parsed entries are saved and reused on the next start, without parsing the raw files again', () =>
+  withStore(async (dir) => {
+    const { fn } = fakeFetch(() => new Response(UN_XML));
+    const first = await new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', NOW);
+    const saved = JSON.parse(gunzipSync(await readFile(snapshotPath(dir))).toString('utf8'));
+    assert.equal(saved.sha256, first.status.sha256);
+    assert.equal(saved.parser, PARSER_FINGERPRINT);
+    // Proof the raw file is not parsed again: break it, and the next start still has both entries.
+    await writeFile(join(dir, 'UN', 'consolidated.xml'), '<not-xml');
+    const again = await new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', LATER);
+    assert.deepEqual(again.entries, first.entries);
+  }));
+
+test('a saved snapshot is ignored when the raw files or the parsing code differ, or when it is unreadable', () =>
+  withStore(async (dir) => {
+    const { fn } = fakeFetch(() => new Response(UN_XML));
+    const { status, entries } = await new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', NOW);
+    const fake = [{ ...entries[0]!, key: 'UN:FAKE' }];
+    const reload = () => new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', LATER);
+    for (const snapshot of [
+      { sha256: 'other-files', parser: PARSER_FINGERPRINT, entries: fake },
+      { sha256: status.sha256, parser: 'older-loader-code', entries: fake },
+    ]) {
+      await writeFile(snapshotPath(dir), gzipSync(JSON.stringify(snapshot)));
+      assert.deepEqual((await reload()).entries, entries);
+    }
+    await writeFile(snapshotPath(dir), 'not gzip');
+    assert.deepEqual((await reload()).entries, entries);
+    // The rebuilt snapshot is the real one again.
+    assert.equal(JSON.parse(gunzipSync(await readFile(snapshotPath(dir))).toString('utf8')).sha256, status.sha256);
   }));

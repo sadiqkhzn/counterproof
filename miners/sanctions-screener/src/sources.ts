@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readdirSync, readFileSync } from 'node:fs';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadEu } from './loaders/eu.ts';
 import { loadOfac } from './loaders/ofac.ts';
 import { loadUk } from './loaders/uk.ts';
@@ -51,6 +53,21 @@ export const MIN_ENTRIES: Record<Regime, number> = { US: 4_000, UN: 250, EU: 1_5
 const MIN_RETAINED = 0.75;
 
 export class SourceError extends Error {}
+
+// Parsing the raw files takes ~12 s and ~550 MB at peak (the UK CSV alone is 48 MB), so the parsed entries are also
+// saved as a compressed snapshot and reused on the next start. It is reused only for the same raw files (their
+// sha256) parsed by the same loader code; any change to either rebuilds it from the raw files.
+const SNAPSHOT_FILE = 'entries.json.gz';
+const LOADERS_DIR = new URL('./loaders/', import.meta.url);
+export const PARSER_FINGERPRINT = (() => {
+  const hash = createHash('sha256');
+  for (const name of readdirSync(LOADERS_DIR).filter((f) => f.endsWith('.ts')).sort()) {
+    hash.update(name).update(readFileSync(new URL(name, LOADERS_DIR)));
+  }
+  return hash.digest('hex');
+})();
+
+type EntrySnapshot = { sha256: string; parser: string; entries: ListEntry[] };
 
 function parseRegime(regime: Regime, texts: Record<string, string>): { entries: ListEntry[]; publishedAt: string | null } {
   switch (regime) {
@@ -128,18 +145,51 @@ export class ListStore {
     return join(this.dataDir, regime);
   }
 
-  private async readCached(regime: Regime): Promise<{ meta: SnapshotMeta; texts: Record<string, string> } | null> {
+  private async readMeta(regime: Regime): Promise<SnapshotMeta | null> {
     try {
       const meta = JSON.parse(await readFile(join(this.dir(regime), 'meta.json'), 'utf8')) as SnapshotMeta;
-      const texts: Record<string, string> = {};
-      for (const file of SOURCES[regime]) texts[file.name] = await readFile(join(this.dir(regime), file.name), file.encoding);
-      return { meta, texts };
+      // The raw files must still be there: they are what the sha256 in every audit pack refers to.
+      for (const file of SOURCES[regime]) await access(join(this.dir(regime), file.name));
+      return meta;
     } catch {
       return null;
     }
   }
 
-  private async fetchFresh(regime: Regime, now: Date, previousCount: number | null): Promise<{ meta: SnapshotMeta; texts: Record<string, string>; entries: ListEntry[] }> {
+  private async readTexts(regime: Regime): Promise<Record<string, string>> {
+    const texts: Record<string, string> = {};
+    for (const file of SOURCES[regime]) texts[file.name] = await readFile(join(this.dir(regime), file.name), file.encoding);
+    return texts;
+  }
+
+  private async readSnapshot(regime: Regime, sha256: string): Promise<ListEntry[] | null> {
+    try {
+      const snapshot = JSON.parse(gunzipSync(await readFile(join(this.dir(regime), SNAPSHOT_FILE))).toString('utf8')) as EntrySnapshot;
+      return snapshot.sha256 === sha256 && snapshot.parser === PARSER_FINGERPRINT && Array.isArray(snapshot.entries) ? snapshot.entries : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeSnapshot(regime: Regime, sha256: string, entries: ListEntry[]): Promise<void> {
+    const snapshot: EntrySnapshot = { sha256, parser: PARSER_FINGERPRINT, entries };
+    try {
+      await writeFile(join(this.dir(regime), SNAPSHOT_FILE), gzipSync(JSON.stringify(snapshot)));
+    } catch (error) {
+      // Only a slower next start: the raw files are parsed again.
+      console.error(`Could not save the parsed ${regime} list:`, (error as Error).message);
+    }
+  }
+
+  private async cachedEntries(regime: Regime, meta: SnapshotMeta): Promise<ListEntry[]> {
+    const saved = await this.readSnapshot(regime, meta.sha256);
+    if (saved) return saved;
+    const { entries } = parseRegime(regime, await this.readTexts(regime));
+    await this.writeSnapshot(regime, meta.sha256, entries);
+    return entries;
+  }
+
+  private async fetchFresh(regime: Regime, now: Date, previousCount: number | null): Promise<{ meta: SnapshotMeta; entries: ListEntry[] }> {
     const hash = createHash('sha256');
     const texts: Record<string, string> = {};
     const raw: Record<string, Buffer> = {};
@@ -173,22 +223,23 @@ export class ListStore {
     await mkdir(this.dir(regime), { recursive: true });
     for (const file of SOURCES[regime]) await writeFile(join(this.dir(regime), file.name), raw[file.name]!);
     await writeFile(join(this.dir(regime), 'meta.json'), JSON.stringify(meta, null, 2));
-    return { meta, texts, entries };
+    await this.writeSnapshot(regime, meta.sha256, entries);
+    return { meta, entries };
   }
 
   async load(regime: Regime, now: Date = new Date()): Promise<LoadedRegime> {
-    const cached = await this.readCached(regime);
-    const fresh = cached && now.getTime() - new Date(cached.meta.fetchedAt).getTime() < this.maxAgeMs;
+    const cached = await this.readMeta(regime);
+    const fresh = cached && now.getTime() - new Date(cached.fetchedAt).getTime() < this.maxAgeMs;
     if (cached && fresh) {
-      return { status: { ...cached.meta, stale: false }, entries: parseRegime(regime, cached.texts).entries };
+      return { status: { ...cached, stale: false }, entries: await this.cachedEntries(regime, cached) };
     }
     try {
-      const { meta, entries } = await this.fetchFresh(regime, now, cached?.meta.entryCount ?? null);
+      const { meta, entries } = await this.fetchFresh(regime, now, cached?.entryCount ?? null);
       return { status: { ...meta, stale: false }, entries };
     } catch (error) {
       if (!cached) throw error;
       console.error(`Using last good ${regime} list; refresh failed:`, (error as Error).message);
-      return { status: { ...cached.meta, stale: true }, entries: parseRegime(regime, cached.texts).entries };
+      return { status: { ...cached, stale: true }, entries: await this.cachedEntries(regime, cached) };
     }
   }
 
