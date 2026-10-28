@@ -5,7 +5,7 @@
   "description": "Telegraph miner for SANCTIONS_SCREENING_MATCH: screens people, companies, vessels and crypto wallets against the US OFAC, UN, EU and UK sanctions lists with explainable fuzzy matching.",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": "^22.18.0"
   },
   "scripts": {
     "start": "node src/server.ts",
