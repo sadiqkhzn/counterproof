@@ -107,7 +107,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Vercel's daily cron (vercel.json), after the screener's list refresh. Elsewhere a timer does the same.
   if (req.method === 'GET' && pathname === '/cron/rescreen') {
     if (!cronAuthorized(req.headers.authorization, process.env.CRON_SECRET)) throw new ApiError(401, 'UNAUTHORIZED', 'cron requests need the CRON_SECRET bearer token');
-    send(res, 200, await rescreenTick());
+    const outcome = await rescreenTick();
+    // Always logged for a cron run (counts only, never names), so a quiet day still shows the job ran.
+    console.log(JSON.stringify({ at: new Date().toISOString(), cron: 'rescreen', ...outcome }));
+    send(res, 200, outcome);
     return;
   }
   if (req.method === 'GET' && pathname === '/healthz') {
@@ -120,10 +123,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
 createServer((req, res) => {
   const started = Date.now();
-  // Only the path is logged: what people screen is not ours to keep.
+  // Only the path is logged (API and cron requests): what people screen is not ours to keep.
   res.on('finish', () => {
     const path = requestPath(req.url) ?? '(unreadable path)';
-    if (path.startsWith('/api/')) console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
+    if (path.startsWith('/api/') || path.startsWith('/cron/')) console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
   });
   route(req, res).catch((error: unknown) => {
     if (error instanceof ApiError) {
