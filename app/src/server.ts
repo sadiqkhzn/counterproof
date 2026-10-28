@@ -8,8 +8,9 @@ import { RedisSpendStore, UpstashRedis } from '../../packages/engine/src/redis.t
 import { FileSpendStore, PaymentGuard, SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
-import { ApiError, clientKey, handleCheck, handleVerify, RateLimiter, refuseCrossSite, requestPath, SECURITY_HEADERS, send, type AppDeps } from './api.ts';
+import { ApiError, clientKey, handleCheck, handleVerify, refuseCrossSite, requestPath, SECURITY_HEADERS, send, type AppDeps } from './api.ts';
 import { loadConfig } from './config.ts';
+import { localLimit, RedisLimit, type Limit } from './limits.ts';
 import { rescreenPass, type ListsStatus } from './rescreen.ts';
 import { addWatch, listWatch, removeWatch, type WatchDeps } from './watchlist-api.ts';
 
@@ -45,13 +46,14 @@ const deps: AppDeps = {
   },
 };
 
-const checks = new RateLimiter(config.checksPerMinute);
-const checksTotal = new RateLimiter(config.checksPerMinuteTotal);
-const verifies = new RateLimiter(config.verifiesPerMinute);
+const limit = (name: string, perMinute: number): Limit => (redis ? new RedisLimit(redis, name, perMinute) : localLimit(perMinute));
+const checks = limit('checks', config.checksPerMinute);
+const checksTotal = limit('checks-total', config.checksPerMinuteTotal);
+const verifies = limit('verifies', config.verifiesPerMinute);
 
-function limitChecks(req: IncomingMessage): void {
-  if (!checks.allow(clientKey(req, config.clientIpHeader))) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
-  if (!checksTotal.allow('all')) throw new ApiError(429, 'BUSY', 'the service is at its check limit for this minute; try again shortly');
+async function limitChecks(req: IncomingMessage): Promise<void> {
+  if (!(await checks.allow(clientKey(req, config.clientIpHeader)))) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
+  if (!(await checksTotal.allow('all'))) throw new ApiError(429, 'BUSY', 'the service is at its check limit for this minute; try again shortly');
 }
 const watch: WatchDeps = { store: new WatchlistStore(config.watchlistFile), screener };
 
@@ -73,12 +75,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (pathname === null) throw new ApiError(400, 'BAD_REQUEST_TARGET', 'the request path could not be read');
   if (req.method !== 'GET' && req.method !== 'HEAD') refuseCrossSite(req);
   if (req.method === 'POST' && pathname === '/api/check') {
-    limitChecks(req);
+    await limitChecks(req);
     send(res, 200, await handleCheck(deps, req));
     return;
   }
   if (req.method === 'POST' && pathname === '/api/verify') {
-    if (!verifies.allow(clientKey(req, config.clientIpHeader))) throw new ApiError(429, 'TOO_MANY_VERIFICATIONS', `at most ${config.verifiesPerMinute} verifications a minute`);
+    if (!(await verifies.allow(clientKey(req, config.clientIpHeader)))) throw new ApiError(429, 'TOO_MANY_VERIFICATIONS', `at most ${config.verifiesPerMinute} verifications a minute`);
     send(res, 200, await handleVerify(deps, req));
     return;
   }
@@ -87,7 +89,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
   if (pathname === '/api/watchlist' && req.method === 'POST') {
-    limitChecks(req);
+    await limitChecks(req);
     send(res, 200, await addWatch(watch, req));
     return;
   }
