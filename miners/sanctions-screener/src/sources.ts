@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadEu } from './loaders/eu.ts';
 import { loadOfac } from './loaders/ofac.ts';
@@ -130,45 +130,79 @@ async function download(file: SourceFile, fetchFn: FetchFn, retryDelayMs: number
 
 export type LoadedRegime = { status: RegimeStatus; entries: ListEntry[] };
 
+// Where a list's files live, by path such as "UK/meta.json": a local directory, or Vercel Blob where there is no disk
+// that outlives a request. read() returns null only when the file does not exist; any other failure throws.
+export interface ListFiles {
+  read(path: string): Promise<Buffer | null>;
+  write(path: string, data: Buffer | string): Promise<void>;
+}
+
+export class LocalListFiles implements ListFiles {
+  private readonly dir: string;
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  async read(path: string): Promise<Buffer | null> {
+    try {
+      return await readFile(join(this.dir, path));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  async write(path: string, data: Buffer | string): Promise<void> {
+    await mkdir(dirname(join(this.dir, path)), { recursive: true });
+    await writeFile(join(this.dir, path), data);
+  }
+}
+
 export class ListStore {
-  private readonly dataDir: string;
+  private readonly files: ListFiles;
   private readonly fetchFn: FetchFn;
   private readonly maxAgeMs: number;
   private readonly retryDelayMs: number;
   private readonly minEntries: Record<Regime, number>;
 
-  constructor(options: { dataDir: string; fetchFn?: FetchFn; maxAgeMs?: number; retryDelayMs?: number; minEntries?: Record<Regime, number> }) {
-    this.dataDir = options.dataDir;
+  constructor(options: { dataDir?: string; files?: ListFiles; fetchFn?: FetchFn; maxAgeMs?: number; retryDelayMs?: number; minEntries?: Record<Regime, number> }) {
+    if (!options.files && !options.dataDir) throw new Error('a ListStore needs a data directory or a file store');
+    this.files = options.files ?? new LocalListFiles(options.dataDir!);
     this.fetchFn = options.fetchFn ?? fetch;
     this.maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
     this.retryDelayMs = options.retryDelayMs ?? 5_000;
     this.minEntries = options.minEntries ?? MIN_ENTRIES;
   }
 
-  private dir(regime: Regime): string {
-    return join(this.dataDir, regime);
-  }
-
-  private async readMeta(regime: Regime): Promise<SnapshotMeta | null> {
+  // The saved record of a list's current copy, or null when there is none (or it is unreadable). A file store that
+  // cannot be reached throws instead: that must not look like an empty store and trigger a fresh download.
+  async meta(regime: Regime): Promise<SnapshotMeta | null> {
+    const raw = await this.files.read(`${regime}/meta.json`);
+    if (!raw) return null;
     try {
-      const meta = JSON.parse(await readFile(join(this.dir(regime), 'meta.json'), 'utf8')) as SnapshotMeta;
-      // The raw files must still be there: they are what the sha256 in every audit pack refers to.
-      for (const file of SOURCES[regime]) await access(join(this.dir(regime), file.name));
-      return meta;
+      return JSON.parse(raw.toString('utf8')) as SnapshotMeta;
     } catch {
       return null;
     }
   }
 
+  // meta.json is written after the raw files, so a copy with a meta.json has all its raw files.
   private async readTexts(regime: Regime): Promise<Record<string, string>> {
     const texts: Record<string, string> = {};
-    for (const file of SOURCES[regime]) texts[file.name] = await readFile(join(this.dir(regime), file.name), file.encoding);
+    for (const file of SOURCES[regime]) {
+      const bytes = await this.files.read(`${regime}/${file.name}`);
+      if (!bytes) throw new SourceError(`${regime}: the saved ${file.name} is missing`);
+      texts[file.name] = bytes.toString(file.encoding);
+    }
     return texts;
   }
 
   private async readSnapshot(regime: Regime, sha256: string): Promise<ListEntry[] | null> {
+    const bytes = await this.files.read(`${regime}/${SNAPSHOT_FILE}`);
+    if (!bytes) return null;
     try {
-      const snapshot = JSON.parse(gunzipSync(await readFile(join(this.dir(regime), SNAPSHOT_FILE))).toString('utf8')) as EntrySnapshot;
+      const snapshot = JSON.parse(gunzipSync(bytes).toString('utf8')) as EntrySnapshot;
       return snapshot.sha256 === sha256 && snapshot.parser === PARSER_FINGERPRINT && Array.isArray(snapshot.entries) ? snapshot.entries : null;
     } catch {
       return null;
@@ -178,7 +212,7 @@ export class ListStore {
   private async writeSnapshot(regime: Regime, sha256: string, entries: ListEntry[]): Promise<void> {
     const snapshot: EntrySnapshot = { sha256, parser: PARSER_FINGERPRINT, entries };
     try {
-      await writeFile(join(this.dir(regime), SNAPSHOT_FILE), gzipSync(JSON.stringify(snapshot)));
+      await this.files.write(`${regime}/${SNAPSHOT_FILE}`, gzipSync(JSON.stringify(snapshot)));
     } catch (error) {
       // Only a slower next start: the raw files are parsed again.
       console.error(`Could not save the parsed ${regime} list:`, (error as Error).message);
@@ -224,15 +258,14 @@ export class ListStore {
       sourceUrls: SOURCES[regime].map((f) => f.url),
       entryCount: entries.length,
     };
-    await mkdir(this.dir(regime), { recursive: true });
-    for (const file of SOURCES[regime]) await writeFile(join(this.dir(regime), file.name), raw[file.name]!);
-    await writeFile(join(this.dir(regime), 'meta.json'), JSON.stringify(meta, null, 2));
+    for (const file of SOURCES[regime]) await this.files.write(`${regime}/${file.name}`, raw[file.name]!);
+    await this.files.write(`${regime}/meta.json`, JSON.stringify(meta, null, 2));
     await this.writeSnapshot(regime, meta.sha256, entries);
     return { meta, entries };
   }
 
   async load(regime: Regime, now: Date = new Date()): Promise<LoadedRegime> {
-    const cached = await this.readMeta(regime);
+    const cached = await this.meta(regime);
     const fresh = cached && now.getTime() - new Date(cached.fetchedAt).getTime() < this.maxAgeMs;
     if (cached && fresh) {
       return { status: { ...cached, stale: false }, entries: await this.cachedEntries(regime, cached) };

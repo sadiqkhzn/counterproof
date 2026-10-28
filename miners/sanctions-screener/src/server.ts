@@ -1,4 +1,6 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { BlobListFiles } from './blob.ts';
+import { cronAuthorized, listsChanged, ReloadSchedule } from './cron.ts';
 import { createHandler, requestPath, send } from './http.ts';
 import { ServiceHolder } from './refresh.ts';
 import { ListStore } from './sources.ts';
@@ -7,26 +9,19 @@ const PORT = Number(process.env.PORT ?? 8080);
 const DATA_DIR = process.env.DATA_DIR ?? 'data';
 const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 6);
 const RETRY_MINUTES = Number(process.env.RETRY_MINUTES ?? 10);
+const RELOAD_CHECK_MINUTES = Number(process.env.RELOAD_CHECK_MINUTES ?? 10);
+
+// On Vercel there is no disk that outlives a request and no timer runs between requests: the lists live in Blob,
+// requests only read the saved copies, and a daily cron request (vercel.json) downloads new ones.
+const ON_VERCEL = process.env.VERCEL === '1';
+const files = BlobListFiles.configured() ? new BlobListFiles() : undefined;
 
 // Snapshots older than the refresh interval are re-downloaded; the lists publish at most a few times a day.
-const holder = new ServiceHolder(new ListStore({ dataDir: DATA_DIR, maxAgeMs: REFRESH_HOURS * 60 * 60 * 1000 }));
+const store = new ListStore({ dataDir: DATA_DIR, files, maxAgeMs: ON_VERCEL ? Number.POSITIVE_INFINITY : REFRESH_HOURS * 60 * 60 * 1000 });
+const downloader = new ListStore({ dataDir: DATA_DIR, files, maxAgeMs: 0 });
+const holder = new ServiceHolder(store);
 const handle = createHandler(() => holder.current);
-
-createServer((req, res) => {
-  const started = Date.now();
-  // Only the path is logged: screening queries are names of people and must not end up in logs.
-  res.on('finish', () => {
-    const path = requestPath(req.url) ?? '(unreadable path)';
-    console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path, status: res.statusCode, ms: Date.now() - started }));
-  });
-  handle(req, res).catch((error: unknown) => {
-    console.error('Unhandled request error', error);
-    if (!res.headersSent) send(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected error' } });
-    else res.end();
-  });
-}).listen(PORT, () => {
-  console.log(`sanctions-screener miner listening on :${PORT}`);
-});
+const reloads = new ReloadSchedule(RELOAD_CHECK_MINUTES * 60 * 1000);
 
 async function refresh(): Promise<void> {
   const { updated, failures } = await holder.refresh();
@@ -36,19 +31,64 @@ async function refresh(): Promise<void> {
   else console.error('Refresh did not produce a complete set of lists; keeping the previous one');
 }
 
-await refresh().catch((error: unknown) => console.error('Initial list load failed', error));
-if (!holder.current) {
-  console.error('No sanctions list could be loaded; exiting');
-  process.exit(1);
+// A running instance picks up the cron's new copies, or retries after a failed start, without delaying the request.
+function keepCurrent(): void {
+  if (!ON_VERCEL || !reloads.due()) return;
+  void (async () => {
+    if (!holder.current || (await listsChanged(store, holder.current.lists))) await refresh();
+  })().catch((error: unknown) => console.error('List reload failed', error));
 }
-// Refresh every REFRESH_HOURS, or every RETRY_MINUTES while a list is missing or stale.
-function scheduleNext(): void {
-  const delayMs = holder.incomplete ? RETRY_MINUTES * 60 * 1000 : REFRESH_HOURS * 60 * 60 * 1000;
-  if (holder.incomplete) console.error(`Some lists are missing or stale; retrying in ${RETRY_MINUTES} min`);
-  setTimeout(() => {
-    refresh()
-      .catch((error: unknown) => console.error('List refresh failed', error))
-      .finally(scheduleNext);
-  }, delayMs).unref();
+
+async function runCron(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!cronAuthorized(req.headers.authorization, process.env.CRON_SECRET)) {
+    send(res, 401, { error: { code: 'UNAUTHORIZED', message: 'cron requests need the CRON_SECRET bearer token' } });
+    return;
+  }
+  const { loaded, failures } = await downloader.loadAll();
+  await refresh();
+  const lists = loaded.map((l) => ({ regime: l.status.regime, entries: l.status.entryCount, fetched_at: l.status.fetchedAt, stale: l.status.stale }));
+  // A list that could not be downloaded keeps its previous copy (stale): report it so the failed run is visible.
+  const ok = failures.length === 0 && lists.every((l) => !l.stale);
+  send(res, ok ? 200 : 500, { ok, lists, failures });
 }
-scheduleNext();
+
+const server = createServer((req, res) => {
+  const started = Date.now();
+  const path = requestPath(req.url);
+  // Only the path is logged: screening queries are names of people and must not end up in logs.
+  res.on('finish', () => {
+    console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path: path ?? '(unreadable path)', status: res.statusCode, ms: Date.now() - started }));
+  });
+  const work = req.method === 'GET' && path === '/cron/refresh' ? runCron(req, res) : (keepCurrent(), handle(req, res));
+  work.catch((error: unknown) => {
+    console.error('Unhandled request error', error);
+    if (!res.headersSent) send(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected error' } });
+    else res.end();
+  });
+});
+
+if (ON_VERCEL) {
+  // Load before listening, so a cold start answers its first request with the lists in place.
+  await refresh().catch((error: unknown) => console.error('Initial list load failed', error));
+  server.listen(PORT);
+} else {
+  server.listen(PORT, () => {
+    console.log(`sanctions-screener miner listening on :${PORT}`);
+  });
+  await refresh().catch((error: unknown) => console.error('Initial list load failed', error));
+  if (!holder.current) {
+    console.error('No sanctions list could be loaded; exiting');
+    process.exit(1);
+  }
+  // Refresh every REFRESH_HOURS, or every RETRY_MINUTES while a list is missing or stale.
+  const scheduleNext = (): void => {
+    const delayMs = holder.incomplete ? RETRY_MINUTES * 60 * 1000 : REFRESH_HOURS * 60 * 60 * 1000;
+    if (holder.incomplete) console.error(`Some lists are missing or stale; retrying in ${RETRY_MINUTES} min`);
+    setTimeout(() => {
+      refresh()
+        .catch((error: unknown) => console.error('List refresh failed', error))
+        .finally(scheduleNext);
+    }, delayMs).unref();
+  };
+  scheduleNext();
+}

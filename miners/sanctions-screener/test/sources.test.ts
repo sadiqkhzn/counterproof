@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { codeFingerprint, ListStore, PARSER_FINGERPRINT, SOURCES, SourceError } from '../src/sources.ts';
+import { codeFingerprint, ListStore, PARSER_FINGERPRINT, SOURCES, SourceError, type ListFiles } from '../src/sources.ts';
 import { fixture } from './helpers.ts';
 
 const UN_XML = fixture('un.xml');
@@ -175,3 +175,21 @@ test('the loader fingerprint covers compiled code too, and changes when the code
     await writeFile(join(loaders, 'eu.mjs'), 'export const a = 2;');
     assert.notEqual(codeFingerprint(url), first);
   }));
+
+test('a file store that cannot be reached is an error, never an empty store that triggers a download', async () => {
+  const unreachable: ListFiles = { read: async () => { throw new Error('ECONNRESET'); }, write: async () => undefined };
+  const { fn, calls } = fakeFetch(() => new Response(UN_XML));
+  await assert.rejects(new ListStore({ files: unreachable, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', NOW), /ECONNRESET/);
+  assert.equal(calls.length, 0);
+});
+
+test('lists can be kept in any file store, with the same layout', async () => {
+  const saved = new Map<string, Buffer>();
+  const memory: ListFiles = { read: async (path) => saved.get(path) ?? null, write: async (path, data) => void saved.set(path, Buffer.from(data)) };
+  const { fn, calls } = fakeFetch(() => new Response(UN_XML));
+  const first = await new ListStore({ files: memory, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', NOW);
+  assert.deepEqual([...saved.keys()].sort(), ['UN/consolidated.xml', 'UN/entries.json.gz', 'UN/meta.json']);
+  const again = await new ListStore({ files: memory, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('UN', LATER);
+  assert.deepEqual(again.entries, first.entries);
+  assert.equal(calls.length, 1, 'the second store reads the saved copy');
+});
