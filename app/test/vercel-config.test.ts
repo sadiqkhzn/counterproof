@@ -7,10 +7,18 @@ import { SECURITY_HEADERS } from '../src/api.ts';
 test('vercel.json sends the same security headers as the server, on every path', () => {
   const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as {
     framework: string;
+    installCommand: string;
     headers: { source: string; headers: { key: string; value: string }[] }[];
   };
   assert.equal(config.framework, 'node');
   const everyPath = config.headers.find((h) => h.source === '/(.*)');
   assert.ok(everyPath, 'a rule for every path');
   assert.deepEqual(Object.fromEntries(everyPath.headers.map((h) => [h.key, h.value])), SECURITY_HEADERS);
+});
+
+// Vercel installs only the Root Directory's packages; the engine's (viem, @x402/*) would be missing and the payment
+// code would not load.
+test('the Vercel install also installs the engine package, from its lockfile', () => {
+  const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as { installCommand: string };
+  assert.match(config.installCommand, /npm ci --prefix \.\.\/packages\/engine/);
 });
