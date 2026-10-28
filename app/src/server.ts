@@ -4,7 +4,8 @@ import { extname, join, normalize } from 'node:path';
 import { BlockscoutClient } from '../../packages/engine/src/exposure.ts';
 import { GleifClient } from '../../packages/engine/src/gleif.ts';
 import { ScreenerClient } from '../../packages/engine/src/screener.ts';
-import { PaymentGuard, SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
+import { RedisSpendStore, UpstashRedis } from '../../packages/engine/src/redis.ts';
+import { FileSpendStore, PaymentGuard, SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
 import { ApiError, clientKey, handleCheck, handleVerify, RateLimiter, refuseCrossSite, requestPath, SECURITY_HEADERS, send, type AppDeps } from './api.ts';
@@ -16,8 +17,11 @@ const config = loadConfig();
 const PUBLIC_DIR = new URL('../public/', import.meta.url).pathname;
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
-// The day's spend is kept on disk so a crash or redeploy cannot reset the daily cap.
-const limiter = new SpendLimiter({ perCallUusdc: config.perCallUusdc, dailyUusdc: config.dailyUusdc, file: config.spendFile });
+// The day's spend must survive restarts and be shared by every running instance: in Redis when it is configured
+// (Vercel runs several instances), otherwise on disk (one process locally or in Docker).
+const redis = UpstashRedis.fromEnv();
+const spendStore = redis ? new RedisSpendStore(redis) : new FileSpendStore(config.spendFile);
+const limiter = new SpendLimiter({ perCallUusdc: config.perCallUusdc, dailyUusdc: config.dailyUusdc, store: spendStore });
 const guard = new PaymentGuard(limiter);
 const wallet = config.walletKey ? payingFetchFromKey(config.walletKey, guard) : null;
 const telegraph = new TelegraphClient({ nodeUrl: config.telegraphNode, payingFetch: wallet?.fetch ?? null, guard, limiter });
@@ -33,9 +37,10 @@ const deps: AppDeps = {
     const lists = await fetch(`${config.screenerUrl}/lists`, { signal: AbortSignal.timeout(5_000) })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
+    const spent = await limiter.spent().catch(() => null);
     return {
       lists,
-      telegraph: { node: config.telegraphNode, wallet: wallet?.address ?? null, spent_today_usd: limiter.spent / 1e6, caps_usd: { per_call: config.perCallUusdc / 1e6, per_day: config.dailyUusdc / 1e6 } },
+      telegraph: { node: config.telegraphNode, wallet: wallet?.address ?? null, spent_today_usd: spent === null ? null : spent / 1e6, caps_usd: { per_call: config.perCallUusdc / 1e6, per_day: config.dailyUusdc / 1e6 } },
     };
   },
 };
@@ -120,7 +125,7 @@ createServer((req, res) => {
     else res.end();
   });
 }).listen(config.port, () => {
-  console.log(`Counterproof app on :${config.port} (screener ${config.screenerUrl}; Telegraph wallet ${wallet ? wallet.address : 'not configured'})`);
+  console.log(`Counterproof app on :${config.port} (screener ${config.screenerUrl}; Telegraph wallet ${wallet ? wallet.address : 'not configured'}; spend record in ${redis ? 'Redis' : config.spendFile})`);
 });
 
 // Watchlist entries are re-screened when a list publishes a new version. Only counts are logged, never names.

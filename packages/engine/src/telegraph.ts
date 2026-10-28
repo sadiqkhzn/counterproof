@@ -60,72 +60,126 @@ export class TelegraphError extends Error {
   }
 }
 
-// Caps in micro-USDC (6 decimals): 10_000 = $0.01.
-// With a file, the day's spend survives restarts: a crash or redeploy must not reset the daily cap.
+// Where the day's spend is kept. reserve() is the only write and it is atomic: the amount is added only if the day's
+// total stays within the cap, so two app instances paying at the same moment cannot both fit under it.
+export interface SpendStore {
+  reserve(day: string, amount: number, cap: number): Promise<boolean>;
+  spent(day: string): Promise<number>;
+}
+
+export class MemorySpendStore implements SpendStore {
+  private day = '';
+  private total = 0;
+
+  private roll(day: string): void {
+    if (day !== this.day) {
+      this.day = day;
+      this.total = 0;
+    }
+  }
+
+  async reserve(day: string, amount: number, cap: number): Promise<boolean> {
+    this.roll(day);
+    if (this.total + amount > cap) return false;
+    this.total += amount;
+    return true;
+  }
+
+  async spent(day: string): Promise<number> {
+    this.roll(day);
+    return this.total;
+  }
+}
+
+// One process with a disk (local runs, Docker): the day's spend survives restarts. Reads and writes are synchronous,
+// so a reservation cannot interleave with another in the same process.
+export class FileSpendStore implements SpendStore {
+  private readonly file: string;
+
+  constructor(file: string) {
+    this.file = file;
+  }
+
+  private read(day: string): number {
+    try {
+      const saved = JSON.parse(readFileSync(this.file, 'utf8')) as { day?: unknown; spent?: unknown };
+      return saved.day === day && isAmount(saved.spent) ? saved.spent : 0;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+      throw error;
+    }
+  }
+
+  async reserve(day: string, amount: number, cap: number): Promise<boolean> {
+    const total = this.read(day);
+    if (total + amount > cap) return false;
+    mkdirSync(dirname(this.file), { recursive: true });
+    const temp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify({ day, spent: total + amount }), { mode: 0o600 });
+    renameSync(temp, this.file);
+    return true;
+  }
+
+  async spent(day: string): Promise<number> {
+    return this.read(day);
+  }
+}
+
+// Caps in micro-USDC (6 decimals): 10_000 = $0.01. Days are UTC. If the store cannot be reached, nothing is paid.
 export class SpendLimiter {
   private readonly perCall: number;
   private readonly daily: number;
   private readonly now: () => Date;
-  private readonly file: string | null;
-  private day = '';
-  private spentToday = 0;
+  private readonly store: SpendStore;
 
-  constructor(options: { perCallUusdc: number; dailyUusdc: number; now?: () => Date; file?: string }) {
+  constructor(options: { perCallUusdc: number; dailyUusdc: number; now?: () => Date; store?: SpendStore }) {
     this.perCall = options.perCallUusdc;
     this.daily = options.dailyUusdc;
     this.now = options.now ?? (() => new Date());
-    this.file = options.file ?? null;
-    if (this.file) {
-      try {
-        const saved = JSON.parse(readFileSync(this.file, 'utf8')) as { day?: unknown; spent?: unknown };
-        if (typeof saved.day === 'string' && isAmount(saved.spent)) {
-          this.day = saved.day;
-          this.spentToday = saved.spent;
-        }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-    }
+    this.store = options.store ?? new MemorySpendStore();
   }
 
-  private roll(): void {
-    const today = this.now().toISOString().slice(0, 10);
-    if (today !== this.day) {
-      this.day = today;
-      this.spentToday = 0;
-    }
+  private today(): string {
+    return this.now().toISOString().slice(0, 10);
   }
 
-  check(amount: number): void {
+  private validate(amount: number): void {
     if (!isAmount(amount)) throw new TelegraphError('BAD_AMOUNT', `refusing to pay a non-numeric or negative amount (${String(amount)})`);
-    this.roll();
     if (amount > this.perCall) throw new TelegraphError('OVER_PER_CALL_CAP', `quoted ${amount} uUSDC is over the per-call cap of ${this.perCall}`);
-    if (this.spentToday + amount > this.daily) throw new TelegraphError('OVER_DAILY_CAP', `quoted ${amount} uUSDC would pass the daily cap of ${this.daily} (spent ${this.spentToday})`);
   }
 
-  record(amount: number): void {
-    if (!isAmount(amount)) throw new TelegraphError('BAD_AMOUNT', `cannot record a non-numeric or negative amount (${String(amount)})`);
-    this.roll();
-    this.spentToday += amount;
-    if (this.file) {
-      mkdirSync(dirname(this.file), { recursive: true });
-      const temp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(temp, JSON.stringify({ day: this.day, spent: this.spentToday }), { mode: 0o600 });
-      renameSync(temp, this.file);
+  private async fromStore<T>(read: () => Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      throw new TelegraphError('SPEND_RECORD_UNAVAILABLE', `the spending record could not be reached, so nothing is paid (${(error as Error).message})`);
     }
   }
 
-  get spent(): number {
-    this.roll();
-    return this.spentToday;
+  // Before asking to pay: refuses early, but binds nothing. Only reserve() counts money.
+  async check(amount: number): Promise<void> {
+    this.validate(amount);
+    const spent = await this.fromStore(() => this.store.spent(this.today()));
+    if (spent + amount > this.daily) throw new TelegraphError('OVER_DAILY_CAP', `quoted ${amount} uUSDC would pass the daily cap of ${this.daily} (spent ${spent})`);
+  }
+
+  // Counts the amount against today's cap, or refuses. Called just before a payment is signed.
+  async reserve(amount: number): Promise<void> {
+    this.validate(amount);
+    const reserved = await this.fromStore(() => this.store.reserve(this.today(), amount, this.daily));
+    if (!reserved) throw new TelegraphError('OVER_DAILY_CAP', `quoted ${amount} uUSDC would pass the daily cap of ${this.daily}`);
+  }
+
+  async spent(): Promise<number> {
+    return this.fromStore(() => this.store.spent(this.today()));
   }
 }
 
 const isAmount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 // The payment library signs whatever a 402 challenge asks for. The guard binds each signature to the quote this
-// client checked against its caps: same amount, payee, network, asset and scheme, or nothing is signed. Every
-// signed attempt is counted at once, whatever the paid call returns afterwards.
+// client checked against its caps: same amount, payee, network, asset and scheme, or nothing is signed. Authorising a
+// payment counts it at once, whatever the paid call returns afterwards.
 export type PaymentTerms = { scheme: string; network: string; amount: string; payTo: string; asset: string };
 
 export class PaymentGuard {
@@ -144,8 +198,8 @@ export class PaymentGuard {
     this.expected = null;
   }
 
-  // Returns why the payment must not be signed, or null to allow it.
-  refusal(terms: PaymentTerms): string | null {
+  // Returns why the payment must not be signed, or null after counting it against the caps.
+  async authorize(terms: PaymentTerms): Promise<string | null> {
     const quote = this.expected;
     if (!quote) return 'no purchase is in progress';
     if (terms.scheme !== 'exact' || terms.network !== BASE_SEPOLIA) return `only exact payments on ${BASE_SEPOLIA} are allowed`;
@@ -153,15 +207,11 @@ export class PaymentGuard {
     if (terms.payTo.toLowerCase() !== quote.payTo.toLowerCase()) return 'pay-to address differs from the quote';
     if (terms.asset.toLowerCase() !== quote.asset.toLowerCase()) return 'asset differs from the quote';
     try {
-      this.limiter.check(quote.amountUusdc);
+      await this.limiter.reserve(quote.amountUusdc);
     } catch (error) {
       return (error as Error).message;
     }
     return null;
-  }
-
-  signed(terms: PaymentTerms): void {
-    this.limiter.record(Number(terms.amount));
   }
 }
 
@@ -254,7 +304,7 @@ export class TelegraphClient {
   private async buyNow(path: string, body: unknown): Promise<Purchase> {
     if (!this.payingFetch) throw new TelegraphError('NO_WALLET', 'no paying wallet is configured (set the burner wallet key)');
     const quote = await this.quote(path, body);
-    this.limiter.check(quote.amountUusdc);
+    await this.limiter.check(quote.amountUusdc);
 
     const started = Date.now();
     const deadline = AbortSignal.timeout(PAID_TIMEOUT_MS);
@@ -283,7 +333,7 @@ export class TelegraphClient {
     if (response!.status === 422) throw new TelegraphError('PREDICTED_TO_FAIL', data?.error ?? 'request is predicted to fail', data);
     if (!response!.ok || !data) throw new TelegraphError(`HTTP_${response!.status}`, data?.error ?? `Telegraph answered HTTP ${response!.status}`, data);
 
-    // Spend was already counted when each payment was signed.
+    // Spend was already counted when each payment was authorised, just before it was signed.
     const receipt = decodeBase64Json<Receipt>(response!.headers.get('x-telegraph-receipt'));
     return {
       minerId: data.miner_id ?? '',

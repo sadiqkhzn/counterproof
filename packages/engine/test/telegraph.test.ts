@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkPurchase, PaymentGuard, quoteFromChallenge, SpendLimiter, TelegraphClient, TelegraphError, type PaymentTerms, type Receipt } from '../src/telegraph.ts';
+import { checkPurchase, FileSpendStore, PaymentGuard, quoteFromChallenge, SpendLimiter, TelegraphClient, TelegraphError, type PaymentTerms, type Receipt, type SpendStore } from '../src/telegraph.ts';
 import { payingFetchFromKey } from '../src/wallet.ts';
 
 // Recorded from devnode.telegraphprotocol.com on 24 Oct 2026: an unpaid POST /engine/v1/ask and a signal lookup.
@@ -32,9 +32,8 @@ const TERMS: PaymentTerms = (() => {
 // A stand-in for the x402 signer: it asks the guard before "signing", like wallet.ts wires the real one.
 function signer(guard: PaymentGuard, reply: () => Response, terms: () => PaymentTerms = () => TERMS) {
   return async () => {
-    const reason = guard.refusal(terms());
+    const reason = await guard.authorize(terms());
     if (reason) throw new Error(`payment aborted: ${reason}`);
-    guard.signed(terms());
     return reply();
   };
 }
@@ -71,7 +70,7 @@ test('a purchase returns the answer, cost, signal hash and decoded receipt, and 
   assert.deepEqual(purchase.result, { label: 'BLOCK' });
   assert.equal(purchase.signalHash, '0xsig');
   assert.equal(purchase.receipt?.receipt_hash, '0xabc');
-  assert.equal(limiter.spent, 10000);
+  assert.equal(await limiter.spent(), 10000);
 });
 
 test('refuses to pay above the per-call or daily cap, before signing anything', async () => {
@@ -85,13 +84,15 @@ test('refuses to pay above the per-call or daily cap, before signing anything', 
   assert.equal(daily.paidCalls.length, 1);
 });
 
-test('the daily budget resets on a new UTC day', () => {
+test('the daily budget resets on a new UTC day', async () => {
   let now = new Date('2026-10-24T23:59:00Z');
   const limiter = new SpendLimiter({ perCallUusdc: 10_000, dailyUusdc: 10_000, now: () => now });
-  limiter.record(10_000);
-  assert.throws(() => limiter.check(1), /daily cap/);
+  await limiter.reserve(10_000);
+  await assert.rejects(limiter.check(1), /daily cap/);
+  await assert.rejects(limiter.reserve(1), /daily cap/);
   now = new Date('2026-10-25T00:01:00Z');
-  assert.doesNotThrow(() => limiter.check(10_000));
+  await limiter.check(10_000);
+  await limiter.reserve(10_000);
 });
 
 test('retries a bare 402 after signing, then gives up', async () => {
@@ -111,7 +112,7 @@ test('a predicted failure (422) is returned to the caller, not resent, and its s
   await assert.rejects(instance.askMiner('1', 'GET', '/x', {}), (e: unknown) => e instanceof TelegraphError && e.code === 'PREDICTED_TO_FAIL');
   assert.equal(paidCalls.length, 1);
   // The node charges nothing for a 422, but the authorisation was signed: the cap counts it, erring on the safe side.
-  assert.equal(limiter.spent, 10_000);
+  assert.equal(await limiter.spent(), 10_000);
 });
 
 test('pays one call at a time from the wallet', async () => {
@@ -124,7 +125,7 @@ test('pays one call at a time from the wallet', async () => {
     guard,
     fetchFn: async () => challenge402(),
     payingFetch: async () => {
-      guard.signed(TERMS);
+      assert.equal(await guard.authorize(TERMS), null);
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -167,43 +168,45 @@ test('nothing is signed that differs from the quote: amount, payee or network', 
   for (const changed of [{ amount: '20000' }, { payTo: '0x000000000000000000000000000000000000dEaD' }, { network: 'eip155:8453' }, { amount: 'NaN' }]) {
     const { instance, limiter } = client({ terms: () => ({ ...TERMS, ...changed }) });
     await assert.rejects(instance.ask('x'), (e: unknown) => e instanceof TelegraphError && e.code === 'PAYMENT_FAILED', JSON.stringify(changed));
-    assert.equal(limiter.spent, 0, JSON.stringify(changed));
+    assert.equal(await limiter.spent(), 0, JSON.stringify(changed));
   }
 });
 
 test('every signed attempt counts, even when the paid call then fails', async () => {
   const { instance, limiter } = client({ paying: [challenge402, challenge402, () => new Response('upstream error', { status: 504 })] });
   await assert.rejects(instance.ask('x'));
-  assert.equal(limiter.spent, 30_000, 'three signed attempts of 10 000');
+  assert.equal(await limiter.spent(), 30_000, 'three signed attempts of 10 000');
 });
 
 test('retries stop at the daily cap, because each signature is checked again', async () => {
   const { instance, limiter } = client({ paying: [challenge402], limiter: new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 20_000 }) });
   await assert.rejects(instance.ask('x'), (e: unknown) => e instanceof TelegraphError && e.code === 'PAYMENT_FAILED' && /daily cap/.test(e.message));
-  assert.equal(limiter.spent, 20_000, 'two attempts fit, the third is refused');
+  assert.equal(await limiter.spent(), 20_000, 'two attempts fit, the third is refused');
 });
 
-test('amounts must be whole, non-negative numbers', () => {
+test('amounts must be whole, non-negative numbers', async () => {
   const limiter = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000 });
   for (const bad of [Number.NaN, -1, 1.5, Infinity]) {
-    assert.throws(() => limiter.check(bad), /non-numeric or negative/);
-    assert.throws(() => limiter.record(bad), /non-numeric or negative/);
+    await assert.rejects(limiter.check(bad), /non-numeric or negative/);
+    await assert.rejects(limiter.reserve(bad), /non-numeric or negative/);
   }
+  assert.equal(await limiter.spent(), 0);
   const weird = Buffer.from(JSON.stringify({ accepts: [{ scheme: 'exact', network: 'eip155:84532', amount: 'lots', payTo: '0x1', asset: '0x2' }] })).toString('base64');
   assert.equal(quoteFromChallenge(weird), null);
 });
 
-test('the day’s spend survives a restart when a file is given', () => {
+test('the day’s spend survives a restart when a file is given', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cp-spend-'));
   try {
-    const file = join(dir, 'spend.json');
+    const store = () => new FileSpendStore(join(dir, 'spend.json'));
     const now = () => new Date('2026-11-03T10:00:00Z');
-    new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000, now, file }).record(40_000);
-    const restarted = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 80_000, now, file });
-    assert.equal(restarted.spent, 40_000);
-    assert.throws(() => restarted.check(50_000), /daily cap/, '40 000 already spent today survives the restart');
-    const nextDay = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000, now: () => new Date('2026-11-04T00:01:00Z'), file });
-    assert.equal(nextDay.spent, 0);
+    await new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000, now, store: store() }).reserve(40_000);
+    const restarted = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 80_000, now, store: store() });
+    assert.equal(await restarted.spent(), 40_000);
+    await assert.rejects(restarted.check(50_000), /daily cap/, '40 000 already spent today survives the restart');
+    await assert.rejects(restarted.reserve(50_000), /daily cap/);
+    const nextDay = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000, now: () => new Date('2026-11-04T00:01:00Z'), store: store() });
+    assert.equal(await nextDay.spent(), 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -234,7 +237,7 @@ test('the real x402 signer asks the guard: a matching quote is signed and counte
       const fresh = payingFetchFromKey(KEY, guard);
       guard.expect(quoteFromChallenge(CHALLENGE)!);
       const outcome = await fresh.fetch('https://node.test/engine/v1/ask', { method: 'POST', body: '{}' }).then((r) => r.status, (e: Error) => e.message);
-      return { outcome, spent: limiter.spent, seen };
+      return { outcome, spent: await limiter.spent(), seen };
     } finally {
       globalThis.fetch = original;
       guard.clear();
@@ -251,4 +254,24 @@ test('the real x402 signer asks the guard: a matching quote is signed and counte
   assert.notEqual(refused.outcome, 200);
   assert.equal(refused.spent, 0);
   assert.deepEqual(refused.seen, ['unsigned'], 'nothing signed was ever sent');
+});
+
+test('reservations made at the same moment never pass the daily cap together', async () => {
+  const limiter = new SpendLimiter({ perCallUusdc: 10_000, dailyUusdc: 50_000 });
+  const results = await Promise.allSettled(Array.from({ length: 20 }, () => limiter.reserve(10_000)));
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 5);
+  assert.equal(await limiter.spent(), 50_000);
+});
+
+test('when the spending record cannot be reached, nothing is paid', async () => {
+  const down: SpendStore = { reserve: async () => { throw new Error('connection refused'); }, spent: async () => { throw new Error('connection refused'); } };
+  const limiter = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 1_000_000, store: down });
+  await assert.rejects(limiter.check(10_000), (e: unknown) => e instanceof TelegraphError && e.code === 'SPEND_RECORD_UNAVAILABLE');
+  const guard = new PaymentGuard(limiter);
+  guard.expect(quoteFromChallenge(CHALLENGE)!);
+  assert.match((await guard.authorize(TERMS)) ?? '', /could not be reached/);
+
+  const { instance, paidCalls } = client({ limiter });
+  await assert.rejects(instance.ask('x'), (e: unknown) => e instanceof TelegraphError && e.code === 'SPEND_RECORD_UNAVAILABLE');
+  assert.equal(paidCalls.length, 0, 'refused before any paid request');
 });

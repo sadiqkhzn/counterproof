@@ -14,10 +14,10 @@ export function payingFetchFromKey(privateKey: string | undefined, guard: Paymen
   const client = new x402Client()
     .register(BASE_SEPOLIA, new ExactEvmScheme(account))
     // Nothing is signed unless it matches the quote the TelegraphClient checked against its caps.
+    // Authorising counts the payment against the caps before it is signed.
     .onBeforePaymentCreation(async ({ selectedRequirements: terms }) => {
-      const reason = guard.refusal(terms);
+      const reason = await guard.authorize(terms);
       return reason ? { abort: true as const, reason } : undefined;
-    })
-    .onAfterPaymentCreation(async ({ selectedRequirements: terms }) => guard.signed(terms));
+    });
   return { fetch: wrapFetchWithPayment(fetch, client), address: account.address };
 }
