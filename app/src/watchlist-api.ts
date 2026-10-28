@@ -1,10 +1,10 @@
 import type { IncomingMessage } from 'node:http';
 import type { ScreenQuery, ScreenerClient } from '../../packages/engine/src/screener.ts';
 import { ScreenerError } from '../../packages/engine/src/screener.ts';
-import { ownerOf, WatchlistError, type WatchEntry, type WatchlistStore } from '../../packages/engine/src/watchlist.ts';
+import { ownerOf, WatchlistError, type WatchEntry, type Watchlist } from '../../packages/engine/src/watchlist.ts';
 import { ApiError, readJson, screenerStatus, text } from './api.ts';
 
-export type WatchDeps = { store: WatchlistStore; screener: Pick<ScreenerClient, 'screen'> };
+export type WatchDeps = { store: Watchlist; screener: Pick<ScreenerClient, 'screen'> };
 
 const TYPES = new Set(['individual', 'entity', 'vessel', 'aircraft']);
 

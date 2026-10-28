@@ -22,3 +22,8 @@ test('the Vercel install also installs the engine package, from its lockfile', (
   const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as { installCommand: string };
   assert.match(config.installCommand, /npm ci --prefix \.\.\/packages\/engine/);
 });
+
+test('the watchlist re-screen runs daily, after the screener’s 06:00 list refresh', () => {
+  const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as { crons: { path: string; schedule: string }[] };
+  assert.deepEqual(config.crons, [{ path: '/cron/rescreen', schedule: '30 6 * * *' }]);
+});

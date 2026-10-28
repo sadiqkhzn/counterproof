@@ -143,3 +143,12 @@ test('a failing screener is reported as a server problem, not as the user’s in
   assert.equal(await code(handleCheck(fails('INPUT_TOO_LONG'), request({ input: 'x' }))), '400 INPUT_TOO_LONG');
   assert.equal(await code(handleCheck(fails('LISTS_LOADING'), request({ input: 'x' }))), '503 LISTS_LOADING');
 });
+
+test('cron routes open only for the exact CRON_SECRET bearer token', async () => {
+  const { cronAuthorized } = await import('../src/api.ts');
+  const secret = 'a-long-random-cron-secret';
+  assert.equal(cronAuthorized(`Bearer ${secret}`, secret), true);
+  for (const header of [undefined, '', secret, `Bearer ${secret}x`, 'Bearer wrong']) assert.equal(cronAuthorized(header, secret), false, String(header));
+  assert.equal(cronAuthorized('Bearer ', undefined), false, 'closed without a secret');
+  assert.equal(cronAuthorized('Bearer short', 'short'), false, 'closed with a short secret');
+});

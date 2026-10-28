@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { runCheck, type CheckDeps } from '../../packages/engine/src/check.ts';
 import { verifyPack, type Pack } from '../../packages/engine/src/pack.ts';
@@ -46,6 +47,15 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
 };
+
+// Vercel sends "Authorization: Bearer <CRON_SECRET>" with each cron request. Without a secret of reasonable length
+// the cron routes stay closed.
+export function cronAuthorized(header: string | undefined, secret: string | undefined): boolean {
+  if (!secret || secret.length < 16 || !header) return false;
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const given = Buffer.from(header);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
 
 // A page on another site can make a visitor's browser POST here without a CORS preflight (for example with
 // Content-Type text/plain), and each /api/check may buy from Telegraph. Browsers mark such requests; API clients

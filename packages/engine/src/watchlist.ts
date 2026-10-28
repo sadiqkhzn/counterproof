@@ -27,16 +27,19 @@ export class WatchlistError extends Error {
   }
 }
 
-const MAX_ENTRIES_PER_OWNER = 200;
+export const MAX_ENTRIES_PER_OWNER = 200;
 // Anyone can make up a new browser key, so the store as a whole is capped too.
-const MAX_ENTRIES_TOTAL = 20_000;
+export const MAX_ENTRIES_TOTAL = 20_000;
 
 // Same query whatever order its fields arrived in.
-const queryKey = (q: ScreenQuery) => JSON.stringify([q.q, q.type ?? null, q.dob ?? null, q.nationality ?? null]);
-const MAX_HISTORY = 50;
+export const queryKey = (q: ScreenQuery) => JSON.stringify([q.q, q.type ?? null, q.dob ?? null, q.nationality ?? null]);
+export const MAX_HISTORY = 50;
 
 export const ownerOf = (key: string) => createHash('sha256').update(key).digest('hex');
 export const listsKey = (lists: ScreenResult['lists']) => lists.map((l) => `${l.regime}:${l.sha256}`).sort().join(',');
+
+// What the app needs from a watchlist, whichever store keeps it: this file, or Redis when instances run in parallel.
+export type Watchlist = Pick<WatchlistStore, 'list' | 'add' | 'remove' | 'rescreen'>;
 
 export class WatchlistStore {
   private readonly file: string;

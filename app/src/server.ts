@@ -7,11 +7,12 @@ import { ScreenerClient } from '../../packages/engine/src/screener.ts';
 import { RedisSpendStore, UpstashRedis } from '../../packages/engine/src/redis.ts';
 import { FileSpendStore, PaymentGuard, SpendLimiter, TelegraphClient } from '../../packages/engine/src/telegraph.ts';
 import { payingFetchFromKey } from '../../packages/engine/src/wallet.ts';
+import { RedisWatchlist } from '../../packages/engine/src/watchlist-redis.ts';
 import { WatchlistStore } from '../../packages/engine/src/watchlist.ts';
-import { ApiError, clientKey, handleCheck, handleVerify, refuseCrossSite, requestPath, SECURITY_HEADERS, send, type AppDeps } from './api.ts';
+import { ApiError, clientKey, cronAuthorized, handleCheck, handleVerify, refuseCrossSite, requestPath, SECURITY_HEADERS, send, type AppDeps } from './api.ts';
 import { loadConfig } from './config.ts';
 import { localLimit, RedisLimit, type Limit } from './limits.ts';
-import { rescreenPass, type ListsStatus } from './rescreen.ts';
+import { rescreenPass, type ListsStatus, type RescreenOutcome } from './rescreen.ts';
 import { addWatch, listWatch, removeWatch, type WatchDeps } from './watchlist-api.ts';
 
 const config = loadConfig();
@@ -55,7 +56,8 @@ async function limitChecks(req: IncomingMessage): Promise<void> {
   if (!(await checks.allow(clientKey(req, config.clientIpHeader)))) throw new ApiError(429, 'TOO_MANY_CHECKS', `at most ${config.checksPerMinute} checks a minute`);
   if (!(await checksTotal.allow('all'))) throw new ApiError(429, 'BUSY', 'the service is at its check limit for this minute; try again shortly');
 }
-const watch: WatchDeps = { store: new WatchlistStore(config.watchlistFile), screener };
+// Shared by every instance in Redis when configured; otherwise one file for this process.
+const watch: WatchDeps = { store: redis ? new RedisWatchlist(redis) : new WatchlistStore(config.watchlistFile), screener };
 
 async function serveStatic(res: ServerResponse, pathname: string): Promise<boolean> {
   const file = normalize(join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname));
@@ -102,6 +104,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     send(res, 200, await deps.status());
     return;
   }
+  // Vercel's daily cron (vercel.json), after the screener's list refresh. Elsewhere a timer does the same.
+  if (req.method === 'GET' && pathname === '/cron/rescreen') {
+    if (!cronAuthorized(req.headers.authorization, process.env.CRON_SECRET)) throw new ApiError(401, 'UNAUTHORIZED', 'cron requests need the CRON_SECRET bearer token');
+    send(res, 200, await rescreenTick());
+    return;
+  }
   if (req.method === 'GET' && pathname === '/healthz') {
     send(res, 200, { ok: true });
     return;
@@ -135,10 +143,12 @@ const fetchLists = async (): Promise<ListsStatus | null> => {
   const response = await fetch(`${config.screenerUrl}/lists`, { signal: AbortSignal.timeout(5_000) });
   return response.ok ? ((await response.json()) as ListsStatus) : null;
 };
-async function rescreenTick(): Promise<void> {
+async function rescreenTick(): Promise<RescreenOutcome> {
   const outcome = await rescreenPass(watch.store, screener, fetchLists);
   if (outcome.changed > 0 || !outcome.ran) console.log(JSON.stringify({ at: new Date().toISOString(), rescreen: outcome }));
+  return outcome;
 }
-if (config.rescreenMinutes > 0) {
+// No timer runs between requests on Vercel; the cron route above takes its place.
+if (config.rescreenMinutes > 0 && process.env.VERCEL !== '1') {
   setInterval(() => void rescreenTick().catch((error: unknown) => console.error('Watchlist re-screen failed', error)), config.rescreenMinutes * 60_000).unref();
 }

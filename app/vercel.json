@@ -2,6 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "node",
   "installCommand": "npm ci && npm ci --prefix ../packages/engine",
+  "crons": [
+    {
+      "path": "/cron/rescreen",
+      "schedule": "30 6 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
