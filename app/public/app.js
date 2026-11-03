@@ -314,7 +314,9 @@ function renderExposure(exposure, summary) {
 
 function renderPurchases(purchases) {
   return [
-    el('p', { class: 'summary', text: 'Bought from another sanctions miner on the Telegraph network and sealed into the pack with its signal hash, so anyone can check it was really served.' }),
+    el('p', { class: 'summary', text: purchases.some((p) => /not independent/.test(p.purpose ?? ''))
+      ? 'Telegraph routed this to our own miner, which uses the same lists, so it is not an independent opinion. It is sealed into the pack with its signal hash, so anyone can check it was really served.'
+      : 'Bought from another sanctions miner on the Telegraph network and sealed into the pack with its signal hash, so anyone can check it was really served.' }),
     ...purchases.map((p) => el('div', { class: 'opinion' },
       el('span', { class: 'opinion-name', text: p.miner_name || `miner ${p.miner_id}` }),
       el('span', { class: 'hit-meta', text: [p.intent, `$${Number(p.cost_usd).toFixed(2)} test USDC`].filter(Boolean).join(' · ') }),

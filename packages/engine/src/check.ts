@@ -10,6 +10,10 @@ import { buildPack, type Pack, type PackCoverage } from './pack.ts';
 import type { ScreenQuery, ScreenerClient } from './screener.ts';
 import type { Purchase, TelegraphClient } from './telegraph.ts';
 
+// Our own sanctions miner's id on Telegraph (miners/sanctions-screener/telegraph.yaml).
+const OWN_MINER_ID = '731002';
+const OWN_MINER_PURPOSE = 'second opinion from our own miner, not independent';
+
 export type CheckDeps = {
   screener: Pick<ScreenerClient, 'screen'>;
   gleif?: Pick<GleifClient, 'record' | 'search' | 'fuzzyNames' | 'parent'>;
@@ -98,11 +102,13 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
     coverage.push({ part: 'second opinion', status: 'not applicable', note: 'no Telegraph wallet configured' });
   } else {
     try {
-      // Routed by intent: the node picks the best-ranked SANCTIONS_SCREENING_MATCH miner, which need not be ours.
+      // Routed by intent: the node picks the best-ranked sanctions miner, and it may pick ours. That cannot be excluded
+      // from the request, so such an answer is kept but labelled: it comes from the same lists, so it is not independent.
       const extra = [request.dob && `born ${request.dob}`, request.nationality && `nationality ${request.nationality}`].filter(Boolean).join(', ');
       const purchase = await deps.telegraph.ask(`Screen "${input}"${extra ? ` (${extra})` : ''} against the OFAC SDN, UN, EU and UK sanctions lists and report any matches with confidence.`);
-      purchases.push({ ...purchase, purpose: 'independent second opinion' });
-      coverage.push({ part: 'second opinion', status: 'checked', note: `bought from Telegraph miner ${purchase.minerName || purchase.minerId} for $${purchase.costUsd.toFixed(2)} (signal ${purchase.signalHash?.slice(0, 12) ?? 'none'}…)` });
+      const ours = purchase.minerId === OWN_MINER_ID;
+      purchases.push({ ...purchase, purpose: ours ? OWN_MINER_PURPOSE : 'independent second opinion' });
+      coverage.push({ part: 'second opinion', status: 'checked', note: `bought from Telegraph miner ${purchase.minerName || purchase.minerId} for $${purchase.costUsd.toFixed(2)} (signal ${purchase.signalHash?.slice(0, 12) ?? 'none'}…)${ours ? '; this is our own miner, so it is not independent' : ''}` });
     } catch (error) {
       coverage.push({ part: 'second opinion', status: 'failed', note: `second opinion not bought: ${briefly(error)}` });
     }

@@ -78,6 +78,13 @@ test('a registry outage is recorded as not checked, and the screening still comp
   assert.deepEqual(outcome.pack.coverage, outcome.coverage, 'coverage is sealed into the pack');
 });
 
+test('when Telegraph routes the second opinion to our own miner, the pack says it is not independent', async () => {
+  const purchase = { minerId: '731002', minerName: 'Counterproof Sanctions Screener', intent: null, endpoint: null, reasoning: null, result: { label: 'CLEAR' }, costUsd: 0.01, durationMs: 5, signalHash: '0xsig', receipt: null };
+  const outcome = await runCheck({ screener: screener(), telegraph: { ask: async () => purchase } }, { input: 'Ivan Petrov' }, NOW);
+  assert.equal(outcome.pack.purchases[0]!.purpose, 'second opinion from our own miner, not independent');
+  assert.match(outcome.coverage.find((c) => c.part === 'second opinion')!.note, /our own miner, so it is not independent/);
+});
+
 test('with a wallet, a second opinion is bought from Telegraph and sealed with its receipt', async () => {
   const asked: string[] = [];
   const telegraph = {

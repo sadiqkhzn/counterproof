@@ -98,7 +98,7 @@ Results describe what the official lists contain. They are information for a com
 Deployed on Vercel at <https://counterproof-screener.vercel.app> (the `Dockerfile` with a volume at `/app/data` also works). It serves its own config at `/telegraph.yaml`, so the registry can read it although this repository is private.
 
 1. `npm run check:yaml`, then validate in the developer console at <https://integrate.telegraphprotocol.com>.
-2. Register with the config URL `https://counterproof-screener.vercel.app/telegraph.yaml` and the burner wallet, under id 731002 (unused as of 4 Nov 2026).
+2. Registered on 3 Nov 2026: registration ID 4967, id 731002, status active ([transaction](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f)). The on-chain hash is the SHA-256 of `telegraph.yaml`, so changing that file needs an update transaction with the new hash.
 3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The `intent_mapping` block tells the router how to fill `q`, `dob` and `nationality` from a request and which fields to return.
 
 ## Data sources
