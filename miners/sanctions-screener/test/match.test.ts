@@ -193,3 +193,17 @@ test('a query of many common words looks up its rarest words first and stays wit
   assert.ok(positions.some((p) => idx.names[p]!.entry.key === 'EU:rare'), 'the listing with the rare word is always reached');
   assert.equal(screen(idx, { input: 'Zanzibarite Frequent Common' }).candidates[0]?.key, 'EU:rare');
 });
+
+test('a close short word counts for less in a company name, but never hides a name that otherwise matches', () => {
+  const idx = new ScreeningIndex([
+    single('TARA STEEL TRADING GMBH'),
+    single('AL-INMA HOLDING COMPANY FOR TOURISM INVESTMENT'),
+    single('AL-ARABI TRADING COMPANY'),
+    listing('US', 'person', 'individual', 'Yury Alekseevich Volkov'),
+  ]);
+  assert.equal(screen(idx, { input: 'Tata Steel Limited' }).label, 'CLEAR', 'one common word and a near-miss brand is another company');
+  assert.notEqual(screen(idx, { input: 'Tara Steel Trading GmbH' }).label, 'CLEAR', 'the same company is still found');
+  assert.notEqual(screen(idx, { input: 'Al-InVa Holding Company for Tourism Investment' }).label, 'CLEAR', 'a typo in a long matching name stays flagged');
+  assert.notEqual(screen(idx, { input: 'Al-Arbi Trading Company' }).label, 'CLEAR', 'a dropped letter stays flagged');
+  assert.notEqual(screen(idx, { input: 'Yuri Alekseevich Volkov' }).label, 'CLEAR', 'a person with another spelling is still found');
+});

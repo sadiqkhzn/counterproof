@@ -53,14 +53,24 @@ const MAX_CANDIDATES = 10;
 const MAX_NEAR_MISSES = 5;
 const MAX_QUERY_TOKENS = 12;
 
-function bestSimilarity(token: string, others: string[]): number {
+// In a company name a short word is usually the brand, and one letter can make it another company: "Tata Steel Limited"
+// is not "Tara Steel Trading GmbH". So a close but different short word earns a little less, which is enough to drop a
+// name with little else in common. It can still be a typo, so a name that otherwise matches stays flagged ("Al-Inva
+// Holding Company" for "Al-Inma Holding Company"). A person's short name keeps full credit: "Yuri" and "Yury" are one name.
+// Measured on the benchmarks: 0.85 to 0.95 keep every listed party found; 0.8 and below start to lose real typos.
+const SHORT_WORD_LENGTH = 5;
+const SHORT_WORD_CREDIT = 0.9;
+
+function bestSimilarity(token: string, others: string[], discountShortWords: boolean): number {
   let best = 0;
   for (const other of others) {
-    const s = token === other ? 1 : jaroWinkler(token, other);
-    if (s > best) best = s;
-    if (best === 1) break;
+    if (token === other) return 1;
+    const s = jaroWinkler(token, other);
+    if (s < THRESHOLDS.tokenSimilarity) continue;
+    const credit = discountShortWords && Math.min(token.length, other.length) < SHORT_WORD_LENGTH ? s * SHORT_WORD_CREDIT : s;
+    if (credit > best) best = credit;
   }
-  return best >= THRESHOLDS.tokenSimilarity ? best : 0;
+  return best;
 }
 
 const ANCHOR_MIN_LENGTH = 6;
@@ -71,7 +81,7 @@ function isAnchor(token: string, other: string): boolean {
   return token === other || (Math.min(token.length, other.length) >= ANCHOR_MIN_LENGTH && withinOneEdit(token, other));
 }
 
-export function nameSimilarity(query: string[], candidate: string[], idf: (t: string) => number): number {
+export function nameSimilarity(query: string[], candidate: string[], idf: (t: string) => number, discountShortWords = false): number {
   if (query.length === 0 || candidate.length === 0) return 0;
   if (!query.some((token) => candidate.some((other) => isAnchor(token, other)))) return 0;
   const coverage = (from: string[], to: string[]) => {
@@ -79,7 +89,7 @@ export function nameSimilarity(query: string[], candidate: string[], idf: (t: st
     let total = 0;
     for (const token of from) {
       const w = idf(token);
-      weighted += w * bestSimilarity(token, to);
+      weighted += w * bestSimilarity(token, to, discountShortWords);
       total += w;
     }
     return total === 0 ? 0 : weighted / total;
@@ -229,7 +239,7 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
     const match = index.names[position]!;
     const tokens = tokensFor(match.entry);
     if (tokens.length === 0) continue;
-    const nameScore = nameSimilarity(tokens, match.tokens, idf);
+    const nameScore = nameSimilarity(tokens, match.tokens, idf, match.entry.subjectType !== 'individual');
     if (nameScore < THRESHOLDS.nearMiss) continue;
     const current = bestPerEntry.get(match.entry.key);
     const rank = (m: IndexedName, s: number) => s - (m.strength === 'weak' ? 0.05 : 0);
