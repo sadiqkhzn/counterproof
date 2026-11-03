@@ -346,18 +346,31 @@ export class TelegraphClient {
 
     // Spend was already counted when each payment was authorised, just before it was signed.
     const receipt = decodeBase64Json<Receipt>(response!.headers.get('x-telegraph-receipt'));
+    const signalHash = data.signal_hash ?? null;
     return {
       minerId: data.miner_id ?? '',
       minerName: data.miner_name ?? '',
       intent: data.intent ?? null,
       endpoint: data.endpoint ?? null,
       reasoning: data.reasoning ?? null,
-      result: data.result ?? null,
+      result: (signalHash ? await this.recordedAnswer(signalHash) : undefined) ?? data.result ?? null,
       costUsd: data.cost_usd ?? quote.amountUusdc / 1e6,
       durationMs: data.duration_ms ?? Date.now() - started,
-      signalHash: data.signal_hash ?? null,
+      signalHash,
       receipt,
     };
+  }
+
+  // The answer in the paid reply is a shortened copy (some fields only, an empty list sent as null). The full answer
+  // the miner returned is what the node records under the signal hash, and what checkPurchase compares a pack against,
+  // so that is the one kept. The lookup is free; if the record is not there yet, the reply's copy is kept instead.
+  private async recordedAnswer(signalHash: string): Promise<unknown> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const record = await this.signal(signalHash).catch(() => null);
+      if (record?.signal_hash === signalHash && record.payload && 'response' in record.payload) return record.payload.response;
+      if (attempt === 0) await this.sleep(1_000);
+    }
+    return undefined;
   }
 
   async signal(hash: string): Promise<SignalRecord | null> {

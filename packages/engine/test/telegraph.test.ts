@@ -38,7 +38,7 @@ function signer(guard: PaymentGuard, reply: () => Response, terms: () => Payment
   };
 }
 
-function client(options: { paying?: (() => Response)[]; limiter?: SpendLimiter; terms?: () => PaymentTerms } = {}) {
+function client(options: { paying?: (() => Response)[]; limiter?: SpendLimiter; terms?: () => PaymentTerms; signal?: () => Response } = {}) {
   const paidCalls: string[] = [];
   const replies = options.paying ?? [paid];
   const limiter = options.limiter ?? new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 5_000_000 });
@@ -47,12 +47,27 @@ function client(options: { paying?: (() => Response)[]; limiter?: SpendLimiter; 
   const instance = new TelegraphClient({
     limiter,
     guard,
-    fetchFn: async () => challenge402(),
+    fetchFn: async (url) => (options.signal && String(url).includes('/engine/v1/signal/') ? options.signal() : challenge402()),
     payingFetch: async (url) => (paidCalls.push(url), sign()),
     sleep: async () => undefined,
   });
   return { instance, paidCalls, limiter };
 }
+
+test('the pack keeps the full answer the node recorded, not the shortened copy in the paid reply', async () => {
+  const full = { name: 'X', matched: false, matches: [], confidence: 0.95, limits: ['Name similarity is not identity confirmation.'] };
+  const record = { signal_hash: '0xsig', payload: { subnet_id: '731002', response: full } };
+  const { instance } = client({ paying: [() => paid({ name: 'X', matched: false, matches: null })], signal: () => new Response(JSON.stringify(record)) });
+  const purchase = await instance.ask('x');
+  assert.deepEqual(purchase.result, full);
+  const check = await checkPurchase(instance, purchase);
+  assert.equal(check.sameAnswer, true);
+});
+
+test('without a node record yet, the paid reply\'s answer is kept', async () => {
+  const { instance } = client({ signal: () => new Response('not found', { status: 404 }) });
+  assert.deepEqual((await instance.ask('x')).result, { label: 'BLOCK' });
+});
 
 test('reads the price and pay-to address from a real 402 challenge', () => {
   assert.deepEqual(quoteFromChallenge(CHALLENGE), {
