@@ -35,6 +35,7 @@ const deps: AppDeps = {
   explorer: new BlockscoutClient(),
   telegraph: wallet ? telegraph : undefined,
   signals: telegraph,
+  onSecondOpinionFailed: (reason) => console.error(JSON.stringify({ at: new Date().toISOString(), second_opinion_failed: reason })),
   status: async () => {
     const lists = await fetch(`${config.screenerUrl}/lists`, { signal: AbortSignal.timeout(5_000) })
       .then((r) => (r.ok ? r.json() : null))

@@ -2,8 +2,8 @@
 // and seal everything into an audit pack. A part that cannot run is recorded as not checked, never silently dropped.
 
 import type { BlockscoutClient } from './exposure.ts';
-import { walletExposure, type ExposureFinding } from './exposure.ts';
-import type { GleifClient } from './gleif.ts';
+import { ExposureError, walletExposure, type ExposureFinding } from './exposure.ts';
+import { GleifError, type GleifClient } from './gleif.ts';
 import { legalForm } from './names.ts';
 import { ownershipChain, resolveCompany, screenOwnership, type OwnershipFinding } from './ownership.ts';
 import { buildPack, type Pack, type PackCoverage } from './pack.ts';
@@ -20,6 +20,8 @@ export type CheckDeps = {
   explorer?: Pick<BlockscoutClient, 'transfers'>;
   // When set, an independent second opinion is bought from the Telegraph network and sealed into the pack.
   telegraph?: Pick<TelegraphClient, 'ask'>;
+  // Told the technical reason a second opinion failed, for the server's log. It never goes in the pack.
+  onSecondOpinionFailed?: (reason: string) => void;
 };
 
 export type CheckInput = { input: string; type?: ScreenQuery['type']; dob?: string; nationality?: string };
@@ -42,6 +44,24 @@ const NOTE_REASON_MAX = 200;
 export function briefly(error: unknown): string {
   const line = String((error as Error)?.message ?? error).split('\n').find((l) => l.trim()) ?? 'unknown error';
   return line.length > NOTE_REASON_MAX ? `${line.slice(0, NOTE_REASON_MAX - 1).trimEnd()}…` : line.trim();
+}
+
+// What the person reading the result is told. The engine's own messages name endpoints and payment internals.
+const SECOND_OPINION_PROBLEMS: Record<string, string> = {
+  OVER_DAILY_CAP: "today's spending limit for second opinions has been reached",
+  OVER_PER_CALL_CAP: 'Telegraph asked for more than this app pays per check',
+  SPEND_RECORD_UNAVAILABLE: 'the spending record could not be reached, so nothing was paid',
+  PAYMENT_NOT_ACCEPTED: 'Telegraph did not accept the payment',
+  PAYMENT_FAILED: 'the payment could not be completed',
+  NO_TEST_NETWORK_OPTION: 'Telegraph asked for a kind of payment this app does not make',
+  NO_WALLET: 'no payment wallet is set up',
+  PREDICTED_TO_FAIL: 'Telegraph expected no miner could answer this, so nothing was charged',
+};
+
+function secondOpinionProblem(error: unknown): string {
+  // The caps are enforced while signing, so going over one surfaces as a failed payment.
+  if (/daily cap/.test((error as Error)?.message ?? '')) return SECOND_OPINION_PROBLEMS.OVER_DAILY_CAP!;
+  return SECOND_OPINION_PROBLEMS[(error as { code?: string })?.code ?? ''] ?? 'Telegraph could not be reached or did not answer';
 }
 
 export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date = new Date()): Promise<CheckOutcome> {
@@ -81,7 +101,7 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
         coverage.push({ part: 'ownership', status: 'checked', note: `GLEIF parents of ${resolved.chosen.legalName} (${resolved.chosen.lei})${resolved.ambiguous ? '; other registered companies have a similar name' : ''}` });
       }
     } catch (error) {
-      coverage.push({ part: 'ownership', status: 'failed', note: `ownership not checked: ${briefly(error)}` });
+      coverage.push({ part: 'ownership', status: 'failed', note: `ownership not checked: ${error instanceof GleifError ? 'the company register did not answer' : 'the owners could not be screened'}` });
     }
   }
 
@@ -93,7 +113,7 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
       exposure = await walletExposure(deps.explorer, deps.screener, input);
       coverage.push({ part: 'exposure', status: 'checked', note: `${exposure.coverage.screened} counterparties from ${exposure.coverage.transfers} Ethereum transfers` });
     } catch (error) {
-      coverage.push({ part: 'exposure', status: 'failed', note: `exposure not checked: ${briefly(error)}` });
+      coverage.push({ part: 'exposure', status: 'failed', note: `exposure not checked: ${error instanceof ExposureError ? 'the block explorer did not answer' : 'the counterparties could not be screened'}` });
     }
   }
 
@@ -110,7 +130,8 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
       purchases.push({ ...purchase, purpose: ours ? OWN_MINER_PURPOSE : 'independent second opinion' });
       coverage.push({ part: 'second opinion', status: 'checked', note: `bought from Telegraph miner ${purchase.minerName || purchase.minerId} for $${purchase.costUsd.toFixed(2)} (signal ${purchase.signalHash?.slice(0, 12) ?? 'none'}…)${ours ? '; this is our own miner, so it is not independent' : ''}` });
     } catch (error) {
-      coverage.push({ part: 'second opinion', status: 'failed', note: `second opinion not bought: ${briefly(error)}` });
+      deps.onSecondOpinionFailed?.(briefly(error));
+      coverage.push({ part: 'second opinion', status: 'failed', note: `second opinion not checked: ${secondOpinionProblem(error)}` });
     }
   }
 
