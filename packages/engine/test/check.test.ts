@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { briefly, runCheck } from '../src/check.ts';
+import { briefly, runCheck, type CheckDeps } from '../src/check.ts';
 import type { LeiRecord, ParentLink } from '../src/gleif.ts';
 import type { ScreenQuery, ScreenResult } from '../src/screener.ts';
 import type { Transfer } from '../src/exposure.ts';
@@ -73,9 +73,32 @@ test('a registry outage is recorded as not checked, and the screening still comp
   const own = outcome.coverage.find((c) => c.part === 'ownership')!;
   assert.equal(own.status, 'failed');
   assert.match(own.note, /GLEIF unreachable/);
-  assert.equal(outcome.pack.verdict.label, 'CLEAR');
+  assert.equal(outcome.pack.verdict.label, 'REVIEW', 'owners that could not be checked must not read as clear');
+  assert.equal(outcome.pack.verdict.reasons[0], "Incomplete check: the company's owners could not be checked, so this cannot be called clear.");
   assert.match(outcome.pack.verdict.reasons.at(-1)!, /^Not checked \(ownership\): ownership not checked: GLEIF unreachable/);
   assert.deepEqual(outcome.pack.coverage, outcome.coverage, 'coverage is sealed into the pack');
+});
+
+test('a company the register cannot find is also not called clear', async () => {
+  const empty = { search: async () => [], fuzzyNames: async () => [], record: async () => null, parent: async () => ({ kind: 'unreported' as const }) };
+  const outcome = await runCheck({ screener: screener(), gleif: empty }, { input: 'Alpha Shipping Limited', type: 'entity' }, NOW);
+  assert.equal(outcome.coverage.find((c) => c.part === 'ownership')!.status, 'failed');
+  assert.equal(outcome.pack.verdict.label, 'REVIEW');
+});
+
+test('a wallet whose transfers cannot be read is not called clear', async () => {
+  const down = { transfers: async () => { throw new Error('explorer unreachable'); } } as unknown as CheckDeps['explorer'];
+  const outcome = await runCheck({ screener: screener(), explorer: down }, { input: '0x000000000000000000000000000000000000dEaD' }, NOW);
+  assert.equal(outcome.coverage.find((c) => c.part === 'exposure')!.status, 'failed');
+  assert.equal(outcome.pack.verdict.label, 'REVIEW');
+  assert.equal(outcome.pack.verdict.reasons[0], "Incomplete check: the wallet's counterparties could not be checked, so this cannot be called clear.");
+});
+
+test('a failed second opinion alone leaves a clear result clear', async () => {
+  const telegraph = { ask: async () => { throw new Error('payment was not accepted'); } };
+  const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'Ivan Petrov', type: 'individual' }, NOW);
+  assert.equal(outcome.pack.verdict.label, 'CLEAR');
+  assert.match(outcome.pack.verdict.reasons.at(-1)!, /^Not checked \(second opinion\)/);
 });
 
 test('when Telegraph routes the second opinion to our own miner, the pack says it is not independent', async () => {

@@ -21,6 +21,16 @@ const purchase: Purchase & { purpose: string } = {
   result: SIGNAL.payload.response, costUsd: 0.01, durationMs: 10, signalHash: SIGNAL.signal_hash, receipt: null,
 };
 
+test('a failed part never lowers a worse verdict, and the worse finding still decides', () => {
+  const coverage = [{ part: 'exposure' as const, status: 'failed' as const, note: 'exposure not checked: down' }];
+  const block = buildPack({ subject: { input: 'x', type: null }, screening: { ...screening, label: 'BLOCK', summary: 'listed' }, coverage, now: NOW });
+  assert.equal(block.verdict.label, 'BLOCK');
+  assert.equal(block.verdict.reasons[0], 'Sanctions lists: listed');
+  const review = buildPack({ subject: { input: 'x', type: null }, screening: { ...screening, label: 'CLEAR' }, ownership, coverage, now: NOW });
+  assert.equal(review.verdict.label, 'REVIEW');
+  assert.match(review.verdict.reasons[0]!, /^Ownership: /);
+});
+
 test('canonical JSON sorts keys at every level and drops undefined', () => {
   assert.equal(canonicalJson({ b: 1, a: { d: [3, { z: 1, y: 2 }], c: undefined } }), '{"a":{"d":[3,{"y":2,"z":1}]},"b":1}');
   assert.equal(canonicalJson({ a: 1, b: 2 }), canonicalJson({ b: 2, a: 1 }));

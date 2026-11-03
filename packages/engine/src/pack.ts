@@ -31,7 +31,7 @@ export type Pack = {
   lists: ScreenResult['lists'];
   ownership: OwnershipFinding | null;
   exposure: ExposureFinding | null;
-  // which parts ran; a part that failed is named in the verdict so a sealed CLEAR never hides an unchecked part
+  // which parts ran; a part that failed is named in the verdict, and if it was the owners or counterparties the result cannot be CLEAR
   coverage: PackCoverage[];
   purchases: PackPurchase[];
   digest: string;
@@ -54,6 +54,9 @@ export function packDigest(pack: Omit<Pack, 'digest'> | Pack): string {
 
 const rank: Record<Label, number> = { CLEAR: 0, REVIEW: 1, BLOCK: 2 };
 
+// The parts a CLEAR result depends on, as the verdict names them.
+const REQUIRED_PARTS: Record<string, string> = { ownership: "the company's owners", exposure: "the wallet's counterparties" };
+
 export function buildPack(input: {
   subject: { input: string; type?: string | null };
   screening: ScreenResult;
@@ -66,7 +69,12 @@ export function buildPack(input: {
   const parts: { label: Label; reason: string }[] = [{ label: input.screening.label, reason: `Sanctions lists: ${input.screening.summary}` }];
   if (input.ownership) parts.push({ label: input.ownership.label, reason: `Ownership: ${input.ownership.summary}` });
   if (input.exposure) parts.push({ label: input.exposure.label, reason: `Wallet exposure: ${input.exposure.summary}` });
-  const label = parts.reduce<Label>((worst, p) => (rank[p.label] > rank[worst] ? p.label : worst), 'CLEAR');
+  const worst = parts.reduce<Label>((found, p) => (rank[p.label] > rank[found] ? p.label : found), 'CLEAR');
+  // CLEAR says the owners and counterparties were checked. If they could not be, a person has to look.
+  // A failed second opinion does not count: it is an extra check, and the official lists have already answered.
+  const unchecked = (input.coverage ?? []).filter((c) => c.status === 'failed').flatMap((c) => REQUIRED_PARTS[c.part] ?? []);
+  const incomplete = worst === 'CLEAR' && unchecked.length > 0;
+  const label: Label = incomplete ? 'REVIEW' : worst;
 
   const { input: screenedInput, confidence, summary, regimes, candidates, near_misses, screened_at } = input.screening;
   const content: Omit<Pack, 'digest'> = {
@@ -77,6 +85,7 @@ export function buildPack(input: {
     verdict: {
       label,
       reasons: [
+        ...(incomplete ? [`Incomplete check: ${unchecked.join(' and ')} could not be checked, so this cannot be called clear.`] : []),
         ...[...parts].sort((a, b) => rank[b.label] - rank[a.label]).map((p) => p.reason),
         ...(input.coverage ?? []).filter((c) => c.status === 'failed').map((c) => `Not checked (${c.part}): ${c.note}`),
       ],
