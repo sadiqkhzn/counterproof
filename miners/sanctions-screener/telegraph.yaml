@@ -13,8 +13,7 @@ description: >
   exactly. Every answer gives a CLEAR, REVIEW or BLOCK label, a per-list result, the reasons for
   each candidate, near-misses with why they were rejected, and the published date and SHA-256 of
   each list version it was checked against.
-# Replace with the deployed HTTPS host before validating stage 2 and registering.
-base_url: https://sanctions-screener.example.com
+base_url: https://counterproof-screener.vercel.app
 
 auth:
   type: none
@@ -39,7 +38,7 @@ endpoints:
       IMO 9562233 under sanctions?". A name alone gives at most REVIEW for a person; add dob or
       nationality to confirm. It does not cover politically exposed persons, adverse media or
       ownership by sanctioned parties.
-    intents: [SANCTIONS_SCREENING_MATCH]
+    intents: [SANCTIONS_SCREENING_MATCH_GENERAL]
     params:
       query:
         required:
@@ -68,6 +67,42 @@ endpoints:
     external_path: /healthz
     method: GET
     description: Readiness check. Returns {"ok":true} once the lists are loaded, 503 before.
+
+# How the router turns a request for the intent into a call, and which fields it returns to the buyer.
+intent_mapping:
+  SANCTIONS_SCREENING_MATCH_GENERAL:
+    endpoint: /screen
+    input:
+      q:
+        from: subject
+        how: Copy the one person, company or vessel name, IMO number, LEI or wallet address verbatim, without the date of birth or country.
+      dob:
+        from: dob
+        how: The date of birth as YYYY-MM-DD or the year as YYYY, only if the request gives one; otherwise leave it out.
+      nationality:
+        from: nationality
+        how: The person's country or nationality, only if the request gives one; otherwise leave it out.
+    output:
+      label:
+        path: label
+        how: "CLEAR, REVIEW or BLOCK. Only BLOCK is a confirmed listing."
+      is_match:
+        path: is_match
+      confidence:
+        path: confidence
+        unit: fraction (0-1)
+      summary:
+        path: summary
+      regimes:
+        path: regimes
+        how: "Result on each of the US, UN, EU and UK lists."
+      candidates:
+        path: candidates
+      lists:
+        path: lists
+        how: "Published date and SHA-256 of each list version used."
+      screened_at:
+        path: screened_at
 
 input_schema:
   type: object
@@ -98,7 +133,7 @@ semantics:
     confidence_field: confidence
     reason_field: summary
   supported_intents:
-    - SANCTIONS_SCREENING_MATCH
+    - SANCTIONS_SCREENING_MATCH_GENERAL
 
 errors:
   message_path: error.message

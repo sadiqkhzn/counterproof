@@ -127,3 +127,12 @@ test('a malformed request target gets a 400 and the server keeps serving', async
   current = new ScreeningService(entries, REGIMES.map(status));
   assert.equal((await getJson('/healthz')).status, 200, 'still alive');
 });
+
+test('serves its own Telegraph config for the registry', async () => {
+  const res = await fetch(`${base}/telegraph.yaml`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') ?? '', /yaml/);
+  const text = await res.text();
+  assert.match(text, /^slug: counterproof-sanctions-screener$/m);
+  assert.match(text, /^base_url: https:\/\/counterproof-screener\.vercel\.app$/m);
+});

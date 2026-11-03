@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 
 // Mirrors the closed-set rules in docs/miners/yaml-config.md; the hosted validator is the final word.
-const ROOT = new Set(['version', 'kind', 'id', 'slug', 'protocol', 'name', 'description', 'base_url', 'input_schema', 'output_schema', 'polling', 'cache_ttl_sec', 'rate_limit_per_sec', 'circuit_threshold', 'circuit_cooldown_seconds', 'docs', 'limitations', 'errors', 'auth', 'endpoints', 'semantics', 'on_chain']);
+const ROOT = new Set(['version', 'kind', 'id', 'slug', 'protocol', 'name', 'description', 'base_url', 'input_schema', 'output_schema', 'polling', 'cache_ttl_sec', 'rate_limit_per_sec', 'circuit_threshold', 'circuit_cooldown_seconds', 'docs', 'limitations', 'errors', 'auth', 'endpoints', 'semantics', 'on_chain', 'intent_mapping']);
 const ENDPOINT = new Set(['path', 'external_path', 'method', 'description', 'intents', 'params', 'endpoint_base_url', 'content_type', 'multipart_fields', 'param_map']);
 const SIGNAL = new Set(['confidence_field', 'label_field', 'reason_field']);
 const NODE = process.env.TELEGRAPH_NODE_URL ?? 'https://devnode.telegraphprotocol.com';

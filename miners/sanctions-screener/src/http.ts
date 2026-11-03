@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { InputError } from './request.ts';
 import { IncompleteListsError, type ScreeningService } from './service.ts';
@@ -40,6 +41,15 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   return body as Record<string, unknown>;
 }
 
+// The miner's own Telegraph config, served so the registry can read it from a public URL (the repository is private).
+const MINER_YAML = (() => {
+  try {
+    return readFileSync(new URL('../telegraph.yaml', import.meta.url));
+  } catch {
+    return null;
+  }
+})();
+
 export function createHandler(getService: () => ScreeningService | null) {
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = requestPath(req.url);
@@ -48,6 +58,12 @@ export function createHandler(getService: () => ScreeningService | null) {
       return;
     }
     const url = new URL(req.url ?? '/', 'http://localhost');
+
+    if (req.method === 'GET' && url.pathname === '/telegraph.yaml' && MINER_YAML) {
+      res.writeHead(200, { 'Content-Type': 'text/yaml; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' });
+      res.end(MINER_YAML);
+      return;
+    }
 
     if (req.method === 'GET' && url.pathname === '/healthz') {
       // Not ready until the lists are loaded, so callers are not routed to a miner that can only answer 503.

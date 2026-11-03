@@ -95,9 +95,11 @@ Results describe what the official lists contain. They are information for a com
 
 ## Telegraph registration (from 1 Nov 2026)
 
-1. Deploy the `Dockerfile` with a volume at `/app/data`, then set `base_url` in `telegraph.yaml`.
-2. `npm run check:yaml`, then validate in the developer console at <https://integrate.telegraphprotocol.com>. The documented `POST /api/validate` returned 404 on 24 Oct 2026, so use the web console.
-3. Register with the burner wallet, using provisional id 731002; confirm it is still free first.
+Deployed on Vercel at <https://counterproof-screener.vercel.app> (the `Dockerfile` with a volume at `/app/data` also works). It serves its own config at `/telegraph.yaml`, so the registry can read it although this repository is private.
+
+1. `npm run check:yaml`, then validate in the developer console at <https://integrate.telegraphprotocol.com>.
+2. Register with the config URL `https://counterproof-screener.vercel.app/telegraph.yaml` and the burner wallet, under id 731002 (unused as of 4 Nov 2026).
+3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The `intent_mapping` block tells the router how to fill `q`, `dob` and `nationality` from a request and which fields to return.
 
 ## Data sources
 
