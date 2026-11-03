@@ -71,11 +71,44 @@ test('reads the Ethereum Sepolia exact option and ignores the escrow one', () =>
   });
 });
 
+test('a challenge for any token but the test USDC is never quoted', () => {
+  const header = Buffer.from(JSON.stringify({ accepts: [{ scheme: 'exact', network: 'eip155:11155111', amount: '10000', payTo: '0x1', asset: '0x000000000000000000000000000000000000dEaD' }] })).toString('base64');
+  assert.equal(quoteFromChallenge(header), null);
+});
+
 test('challenges on a mainnet are never quoted', () => {
   for (const network of ['eip155:1', 'eip155:8453']) {
     const header = Buffer.from(JSON.stringify({ accepts: [{ scheme: 'exact', network, amount: '10000', payTo: '0x1', asset: '0x2' }] })).toString('base64');
     assert.equal(quoteFromChallenge(header), null, network);
   }
+});
+
+test('the wallet signs the devnode\'s Ethereum Sepolia challenge for Telegraph\'s test USDC', async () => {
+  const limiter = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000 });
+  const guard = new PaymentGuard(limiter);
+  guard.expect(quoteFromChallenge(ETHEREUM_CHALLENGE)!);
+  const sent: Headers[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
+    sent.push(headers);
+    if (sent.length === 1) return new Response('{}', { status: 402, headers: { 'payment-required': ETHEREUM_CHALLENGE } });
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  try {
+    // Hardhat/Anvil's first public development key: well known, holds nothing of value. Nothing leaves this process.
+    const wallet = payingFetchFromKey('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80', guard);
+    const response = await wallet.fetch('https://node.invalid/engine/v1/ask', { method: 'POST', body: '{}' });
+    assert.equal(response.status, 200);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const signature = sent[1]?.get('payment-signature') ?? sent[1]?.get('x-payment');
+  assert.ok(signature, 'the retry carries a signed payment');
+  const payload = JSON.parse(Buffer.from(signature!, 'base64').toString('utf8'));
+  assert.equal(payload.accepted.network, 'eip155:11155111');
+  assert.equal(payload.accepted.asset, '0xcc194e1a843B658526D0D5C431f670028582Ae17');
+  assert.equal(await limiter.spent(), 10_000);
 });
 
 test('a payment on the other test network than the quoted one is refused', async () => {
@@ -219,7 +252,7 @@ test('amounts must be whole, non-negative numbers', async () => {
     await assert.rejects(limiter.reserve(bad), /non-numeric or negative/);
   }
   assert.equal(await limiter.spent(), 0);
-  const weird = Buffer.from(JSON.stringify({ accepts: [{ scheme: 'exact', network: 'eip155:84532', amount: 'lots', payTo: '0x1', asset: '0x2' }] })).toString('base64');
+  const weird = Buffer.from(JSON.stringify({ accepts: [{ scheme: 'exact', network: 'eip155:84532', amount: 'lots', payTo: '0x1', asset: '0x036CbD53842c5426634e7929541eC2318f3dCF7e' }] })).toString('base64');
   assert.equal(quoteFromChallenge(weird), null);
 });
 

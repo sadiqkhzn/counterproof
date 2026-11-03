@@ -13,6 +13,12 @@ export const ETHEREUM_SEPOLIA = 'eip155:11155111';
 // Test networks only: a challenge on any other network, a mainnet included, is never paid.
 // The devnode moved its payments from Base Sepolia to Ethereum Sepolia in November 2026; either is accepted.
 export const TEST_NETWORKS: readonly string[] = [ETHEREUM_SEPOLIA, BASE_SEPOLIA];
+// The only token paid with on each test network: Telegraph's own test USDC on Ethereum Sepolia, Circle's on Base Sepolia.
+export const TEST_USDC: Readonly<Record<string, string>> = {
+  [ETHEREUM_SEPOLIA]: '0xcc194e1a843B658526D0D5C431f670028582Ae17',
+  [BASE_SEPOLIA]: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+};
+const isTestUsdc = (network: string, asset: string | undefined): boolean => !!asset && TEST_USDC[network]?.toLowerCase() === asset.toLowerCase();
 export const DEFAULT_NODE = 'https://devnode.telegraphprotocol.com';
 
 export type Receipt = {
@@ -232,7 +238,7 @@ export function decodeBase64Json<T>(header: string | null): T | null {
 type Challenge = { accepts?: { scheme: string; network: string; amount: string; payTo: string; asset?: string }[] };
 
 export function quoteFromChallenge(header: string | null): Quote | null {
-  const option = decodeBase64Json<Challenge>(header)?.accepts?.find((a) => a.scheme === 'exact' && TEST_NETWORKS.includes(a.network));
+  const option = decodeBase64Json<Challenge>(header)?.accepts?.find((a) => a.scheme === 'exact' && isTestUsdc(a.network, a.asset));
   if (!option || !/^\d+$/.test(String(option.amount)) || !option.asset) return null;
   return { amountUusdc: Number(option.amount), payTo: option.payTo, network: option.network, asset: option.asset };
 }
@@ -288,7 +294,7 @@ export class TelegraphClient {
     });
     if (response.status !== 402) throw new TelegraphError('NO_CHALLENGE', `expected a 402 price quote from ${path}, got HTTP ${response.status}`);
     const quote = quoteFromChallenge(response.headers.get('payment-required'));
-    if (!quote) throw new TelegraphError('NO_TEST_NETWORK_OPTION', `the challenge from ${path} offers no exact USDC payment on a supported test network (${TEST_NETWORKS.join(', ')})`);
+    if (!quote) throw new TelegraphError('NO_TEST_NETWORK_OPTION', `the challenge from ${path} offers no exact test-USDC payment on a supported test network (${TEST_NETWORKS.join(', ')})`);
     return quote;
   }
 
