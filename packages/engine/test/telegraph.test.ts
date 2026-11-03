@@ -62,6 +62,34 @@ test('reads the price and pay-to address from a real 402 challenge', () => {
   assert.equal(quoteFromChallenge('not base64 json'), null);
 });
 
+// The devnode's challenge since November 2026: exact payment on Ethereum Sepolia, and an escrow option that is ignored.
+const ETHEREUM_CHALLENGE = Buffer.from(fixtureText('ask-402-ethereum-sepolia.json')).toString('base64');
+
+test('reads the Ethereum Sepolia exact option and ignores the escrow one', () => {
+  assert.deepEqual(quoteFromChallenge(ETHEREUM_CHALLENGE), {
+    amountUusdc: 10000, payTo: '0x3624EB012B5E998BB57B6bE6C9Cfc9c4bc5eb99b', network: 'eip155:11155111', asset: '0xcc194e1a843B658526D0D5C431f670028582Ae17',
+  });
+});
+
+test('challenges on a mainnet are never quoted', () => {
+  for (const network of ['eip155:1', 'eip155:8453']) {
+    const header = Buffer.from(JSON.stringify({ accepts: [{ scheme: 'exact', network, amount: '10000', payTo: '0x1', asset: '0x2' }] })).toString('base64');
+    assert.equal(quoteFromChallenge(header), null, network);
+  }
+});
+
+test('a payment on the other test network than the quoted one is refused', async () => {
+  const limiter = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 100_000 });
+  const guard = new PaymentGuard(limiter);
+  const quote = quoteFromChallenge(ETHEREUM_CHALLENGE)!;
+  guard.expect(quote);
+  const terms = { scheme: 'exact', network: 'eip155:84532', amount: '10000', payTo: quote.payTo, asset: quote.asset } as PaymentTerms;
+  assert.equal(await guard.authorize(terms), 'network differs from the quote');
+  assert.equal(await limiter.spent(), 0);
+  assert.equal(await guard.authorize({ ...terms, network: 'eip155:11155111' }), null);
+  assert.equal(await limiter.spent(), 10_000);
+});
+
 test('a purchase returns the answer, cost, signal hash and decoded receipt, and counts against the budget', async () => {
   const limiter = new SpendLimiter({ perCallUusdc: 50_000, dailyUusdc: 5_000_000 });
   const { instance } = client({ limiter });

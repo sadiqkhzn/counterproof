@@ -9,6 +9,10 @@ import { dirname } from 'node:path';
 import type { FetchFn } from './gleif.ts';
 
 export const BASE_SEPOLIA = 'eip155:84532';
+export const ETHEREUM_SEPOLIA = 'eip155:11155111';
+// Test networks only: a challenge on any other network, a mainnet included, is never paid.
+// The devnode moved its payments from Base Sepolia to Ethereum Sepolia in November 2026; either is accepted.
+export const TEST_NETWORKS: readonly string[] = [ETHEREUM_SEPOLIA, BASE_SEPOLIA];
 export const DEFAULT_NODE = 'https://devnode.telegraphprotocol.com';
 
 export type Receipt = {
@@ -202,7 +206,8 @@ export class PaymentGuard {
   async authorize(terms: PaymentTerms): Promise<string | null> {
     const quote = this.expected;
     if (!quote) return 'no purchase is in progress';
-    if (terms.scheme !== 'exact' || terms.network !== BASE_SEPOLIA) return `only exact payments on ${BASE_SEPOLIA} are allowed`;
+    if (terms.scheme !== 'exact' || !TEST_NETWORKS.includes(terms.network)) return `only exact payments on ${TEST_NETWORKS.join(' or ')} are allowed`;
+    if (terms.network !== quote.network) return 'network differs from the quote';
     if (!/^\d+$/.test(terms.amount) || Number(terms.amount) !== quote.amountUusdc) return `amount ${terms.amount} differs from the quoted ${quote.amountUusdc}`;
     if (terms.payTo.toLowerCase() !== quote.payTo.toLowerCase()) return 'pay-to address differs from the quote';
     if (terms.asset.toLowerCase() !== quote.asset.toLowerCase()) return 'asset differs from the quote';
@@ -227,7 +232,7 @@ export function decodeBase64Json<T>(header: string | null): T | null {
 type Challenge = { accepts?: { scheme: string; network: string; amount: string; payTo: string; asset?: string }[] };
 
 export function quoteFromChallenge(header: string | null): Quote | null {
-  const option = decodeBase64Json<Challenge>(header)?.accepts?.find((a) => a.scheme === 'exact' && a.network === BASE_SEPOLIA);
+  const option = decodeBase64Json<Challenge>(header)?.accepts?.find((a) => a.scheme === 'exact' && TEST_NETWORKS.includes(a.network));
   if (!option || !/^\d+$/.test(String(option.amount)) || !option.asset) return null;
   return { amountUusdc: Number(option.amount), payTo: option.payTo, network: option.network, asset: option.asset };
 }
@@ -283,7 +288,7 @@ export class TelegraphClient {
     });
     if (response.status !== 402) throw new TelegraphError('NO_CHALLENGE', `expected a 402 price quote from ${path}, got HTTP ${response.status}`);
     const quote = quoteFromChallenge(response.headers.get('payment-required'));
-    if (!quote) throw new TelegraphError('NO_BASE_SEPOLIA_OPTION', `the challenge from ${path} offers no exact USDC payment on Base Sepolia`);
+    if (!quote) throw new TelegraphError('NO_TEST_NETWORK_OPTION', `the challenge from ${path} offers no exact USDC payment on a supported test network (${TEST_NETWORKS.join(', ')})`);
     return quote;
   }
 

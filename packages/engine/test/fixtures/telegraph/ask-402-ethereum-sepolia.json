@@ -1,0 +1,35 @@
+{
+    "accepts": [
+        {
+            "amount": "10000",
+            "asset": "0xcc194e1a843B658526D0D5C431f670028582Ae17",
+            "extra": {
+                "name": "USD Coin",
+                "version": "2"
+            },
+            "maxTimeoutSeconds": 60,
+            "network": "eip155:11155111",
+            "payTo": "0x3624EB012B5E998BB57B6bE6C9Cfc9c4bc5eb99b",
+            "scheme": "exact"
+        },
+        {
+            "amount": "10000",
+            "extra": {
+                "description": "Deduct from the caller's Telegraph escrow balance at the next epoch close. Fund it once with EscrowFacet.depositUSDC(amount); no per-request settlement.",
+                "message": "Telegraph Escrow Payment\n\nWallet: {from}\nPay To: 0x3624eb012b5e998bb57b6be6c9cfc9c4bc5eb99b\nNetwork: eip155:11155111\nAmount: 10000 uUSDC\nResource: /v1/ask\nNonce: {nonce}\nValid After: {validAfter}\nValid Before: {validBefore}",
+                "resource": "/v1/ask",
+                "signWith": "personal_sign (EIP-191)"
+            },
+            "network": "eip155:11155111",
+            "payTo": "0x3624eb012b5e998bb57b6be6c9cfc9c4bc5eb99b",
+            "scheme": "escrow"
+        }
+    ],
+    "error": "Payment required",
+    "resource": {
+        "description": "Payment required for LLM-routed inference.",
+        "mimeType": "application/json",
+        "url": "https://devnode.telegraphprotocol.com/engine/v1/ask"
+    },
+    "x402Version": 2
+}

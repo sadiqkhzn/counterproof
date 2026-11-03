@@ -12,7 +12,7 @@ Built for the Telegraph Hackathon Season II (Apps & Agents · Miners · Evaluato
 | 04 · Legal | Client-onboarding diligence pack: registry, ownership, sanctions, litigation |
 | 08 · Commodities | Cargo deal check: vessel by IMO, owner, and where sanctions regimes disagree |
 
-> Status: under active development. Runs on **Base Sepolia testnet**. No real money moves through this product.
+> Status: under active development. Runs on **testnet** (Telegraph test USDC on Ethereum Sepolia). No real money moves through this product.
 
 ## Repository layout
 

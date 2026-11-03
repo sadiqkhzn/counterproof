@@ -13,7 +13,7 @@ npm test
 | `PORT` | `3000` | HTTP port |
 | `SCREENER_URL` | `http://localhost:8080` | The sanctions screener (`miners/sanctions-screener`) |
 | `TELEGRAPH_NODE_URL` | `https://devnode.telegraphprotocol.com` | Telegraph node for second opinions and signal checks |
-| `EVM_PRIVATE_KEY` | unset | Burner wallet holding Base Sepolia **test** USDC. Without it nothing is bought |
+| `EVM_PRIVATE_KEY` | unset | Burner wallet holding Telegraph **test** USDC on Ethereum Sepolia (Base Sepolia is still accepted). Without it nothing is bought |
 | `MAX_PER_CALL_UUSDC` / `MAX_PER_DAY_UUSDC` | `50000` / `5000000` | Spending caps in micro-USDC ($0.05 a call, $5 a day), enforced before signing |
 | `CHECKS_PER_MINUTE` | `20` | Checks per client per minute (IPv6 grouped by /64) |
 | `CHECKS_PER_MINUTE_TOTAL` | `60` | Checks per minute across all clients, whatever their addresses |
