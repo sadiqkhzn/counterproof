@@ -24,8 +24,10 @@ circuit_threshold: 5
 circuit_cooldown_seconds: 30
 
 docs:
-  website: https://ofac.treasury.gov/specially-designated-nationals-and-blocked-persons-list-sdn-human-readable-lists
-  documentation: https://github.com/art3misi/counterproof/tree/main/miners/sanctions-screener
+  website: https://counterproof-app.vercel.app
+  documentation: https://counterproof-screener.vercel.app/telegraph.yaml
+  twitter: https://x.com/sadiqkhzn
+  discord: https://discord.com/users/438924519348895754
 
 endpoints:
   - path: /screen
@@ -139,32 +141,31 @@ errors:
   message_path: error.message
   code_path: error.code
 
+# Only the verdict goes on-chain. The screened name is never stored, so there is no request mapping to re-send it.
 on_chain:
+  description: >
+    The screening verdict: label, one-line reason and confirmed-match flag. The screened name is deliberately not stored on-chain.
   transform: direct
   min_price_usdc: 0.01
   fields:
+    strings:
+      - index: 0
+        name: label
+        description: "CLEAR, REVIEW or BLOCK. Only BLOCK is a confirmed listing."
+        source_path: label
+      - index: 1
+        name: summary
+        description: "One-sentence reason for the label, naming the list and matched entry."
+        source_path: summary
     integers:
       - index: 0
         name: confidence_x1000
+        description: "Confidence 0-1, multiplied by 1000 (950 = 0.95)."
         source_path: confidence
         multiplier: 1000
     bools:
       - index: 0
         name: is_match
+        description: "True only for BLOCK: a confirmed listing."
         source_path: is_match
         transform_rule: bool_from_eq:true
-    strings:
-      - index: 0
-        name: label
-        source_path: label
-      - index: 1
-        name: summary
-        source_path: summary
-  request:
-    - endpoint: screen
-      method: GET
-      query_params:
-        q: { source: strings.0 }
-        type: { source: strings.1, optional: true }
-        dob: { source: strings.2, optional: true }
-        nationality: { source: strings.3, optional: true }
