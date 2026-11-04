@@ -50,7 +50,7 @@ These describe what the station recorded. They are not a judgement on any airlin
 ## Telegraph registration (from 1 Nov 2026)
 
 1. Deploy (the `Dockerfile` works on Fly.io or any container host) and set `base_url` in `telegraph.yaml`.
-2. `npm run check:yaml`, then validate in the developer console at <https://integrate.telegraphprotocol.com>. The documented `POST /api/validate` returned 404 on 23 Oct 2026, so use the web console.
+2. `npm run check:yaml`, then validate it with Telegraph's [YAML guide](https://anjoman.ai/docs/miners/yaml-config).
 3. Register with the burner wallet. Watch the logs during the 7-day grace period to learn the exact ranking-question format, then decide whether to upload a station-based truth source to the evaluation pool.
 
 Data: Iowa Environmental Mesonet (mesonet.agron.iastate.edu), with METAR data originating from national weather services.

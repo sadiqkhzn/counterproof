@@ -1,0 +1,140 @@
+# Counterproof: Season II submission
+
+**Know who you're dealing with, with proof.** Counterproof checks a company, person, wallet, vessel or LEI against the official US, UN, EU and UK sanctions lists, follows company owners and wallet counterparties, buys a second opinion through Telegraph, and seals the result in an audit pack anyone can verify.
+
+| | |
+|---|---|
+| Tracks | Apps & Agents; Miners; Evaluators (test material only) |
+| Missions | 01 Exchange, 04 Legal, 08 Commodities |
+| Live app | <https://counterproof-app.vercel.app> |
+| Live miner | <https://counterproof-screener.vercel.app> (Telegraph registration 4967, id 731002) |
+| Network | Testnet: Telegraph test USDC on Ethereum Sepolia (`eip155:11155111`). No real money moves |
+
+Results are information for a compliance decision, not legal clearance.
+
+## Commercial summary
+
+**Who is it for?** Exchanges and OTC desks onboarding token issuers and wallets, law firms onboarding clients, commodity traders checking a vessel and counterparty, and AI agents that must check a party before transacting.
+
+**What does it improve?** A name-only list check misses a company that isn't listed itself but is owned by a listed bank, and it leaves no record that holds up later. Counterproof follows the owners and explains why each result was reached. It records the exact list versions used, in a sealed file that anyone can re-check without trusting us.
+
+**What does it do today?**
+- Screens against all four official lists, refreshed daily, with spelling and transliteration tolerance. IMO numbers, LEIs and wallet addresses must match exactly.
+- Follows company parents through GLEIF, and a wallet's recent Ethereum counterparties, and screens each one.
+- Buys a second opinion on `SANCTIONS_SCREENING_MATCH_GENERAL` through Telegraph on its own, with spending caps.
+- Seals everything in a SHA-256 audit pack, and verifies packs in the browser or on the server.
+- Re-screens a watchlist when a list publishes a new version.
+- Serves AI agents through an MCP server and a TypeScript SDK.
+- Runs a registered Telegraph miner covering the US, UN, EU and UK lists in one call.
+
+**Why would someone adopt it?** It gives a clear verdict with its reasons, shows what could not be checked, and refuses to say CLEAR when the owners or counterparties could not be checked. The audit pack is evidence that can be handed to an auditor or counterparty.
+
+**How can someone try it?** Open the live app and press one of the "Try a hard case" examples. No sign-up is needed. Agents can use the MCP server in [`packages/mcp`](../packages/mcp).
+
+No outside customers or users are claimed. The activity listed below is our own testing.
+
+## How each mission uses it
+
+| Mission | Workflow | Try |
+|---|---|---|
+| 01 Exchange | Screen a listing applicant's company and treasury wallets | `0x098B716B8Aaf21512996dC57EB0615e2383E2f96` |
+| 04 Legal | Client onboarding: sanctions, ownership and a pack for the file | `SBERBANK CIB (UK) LIMITED` |
+| 08 Commodities | Check a vessel by IMO and see which regimes list it | `IMO 9562233` |
+
+## How to run it
+
+**Prerequisites:** Node.js 22.18 or newer, and internet access. The first start downloads the four lists, about 45 seconds in our clean-copy test. You need no wallet or account to run a check. Without a wallet, the second opinion is reported as "not applicable".
+
+The repository is private; judges get access on request.
+
+```bash
+# Terminal 1: the sanctions screener
+cd miners/sanctions-screener
+npm ci
+PORT=8080 npm start        # ready when http://localhost:8080/healthz returns {"ok":true}
+
+# Terminal 2: the app, which also needs the engine's dependencies
+cd packages/engine && npm ci
+cd ../../app && npm ci
+PORT=3000 SCREENER_URL=http://localhost:8080 npm start
+```
+
+Open <http://localhost:3000>, or send a sample request:
+
+```bash
+curl -s -X POST http://localhost:3000/api/check \
+  -H 'Content-Type: application/json' -d '{"input":"VTB Bank"}'
+```
+
+**Expected result:** JSON whose `pack.verdict.label` is `BLOCK`, with `coverage` listing what was checked. Without a wallet, `second opinion` is `not applicable`.
+
+**To buy second opinions**, add a burner wallet in `app/.env` as `EVM_PRIVATE_KEY`, holding test USDC at `0xcc194e1a843B658526D0D5C431f670028582Ae17` on Ethereum Sepolia. It comes from <https://anjoman.ai/dashboard/faucet>. Never use a wallet that holds real funds.
+
+**Costs and limits:** each second opinion costs $0.01 in test USDC. Caps are enforced before signing: $0.05 a call and $5 a day, and the daily total is shared across instances. Past the cap, checks still run without the second opinion. The live app allows 20 checks a minute per client and 60 in total.
+
+All configuration is listed in [`app/README.md`](../app/README.md) and [`miners/sanctions-screener/README.md`](../miners/sanctions-screener/README.md).
+
+## Acceptance steps
+
+These were run against the live app on 3 Nov 2026. Checks took 25 to 35 seconds, mostly waiting for the paid second opinion.
+
+**Run it.** In the app, enter `SBERBANK CIB (UK) LIMITED`.
+
+**Check it.** The verdict is **Review**. The company is on no list itself, but GLEIF reports Sberbank of Russia as its ultimate parent, and that parent is on the US, EU and UK lists. The page shows that chain and explains that consolidation indicates control. `IMO 9562233` gives **Block**, listed by the UK only. Wallet `0x098B716B8Aaf21512996dC57EB0615e2383E2f96` gives **Block** as Lazarus Group.
+
+**Inspect it.** Open section 03 Second opinion for the Telegraph miner, intent, cost, signal hash and receipt hash. Press **Check with the server** to confirm the seal, list versions and purchase. Or verify the sample pack in this repository:
+
+```bash
+curl -s -X POST https://counterproof-app.vercel.app/api/verify \
+  -H 'Content-Type: application/json' --data-binary @docs/evidence/vtb-bank-pack.json
+```
+
+Expected: `"ok":true`, with `digest`, `lists` and `purchase` all passing.
+
+**Break it.**
+
+| Try | Result |
+|---|---|
+| Change one value in a downloaded pack, then verify | `ok: false`: "the pack was changed after sealing" |
+| Submit an empty input | HTTP 400 `MISSING_INPUT` |
+| Submit `dob` as `not-a-date` | HTTP 400 `INVALID_DOB` |
+| Call `/cron/rescreen` without the secret | HTTP 401 |
+| Second opinion fails (no funds, cap reached, node down) | The rest of the check completes and a plain note says what failed; a failed second opinion alone does not change the verdict |
+| Company register or block explorer fails | A result that would be CLEAR becomes REVIEW, saying what could not be checked |
+
+**Reproduce it.** Follow [How to run it](#how-to-run-it). We ran those steps from a clean copy with no wallet, and `VTB Bank` returned `BLOCK`. To run the tests:
+
+```bash
+cd packages/engine && npm ci && npm test
+cd ../../app && npm ci && npm test
+cd ../miners/sanctions-screener && npm ci && npm test
+```
+
+## Evidence
+
+All transactions are on Ethereum Sepolia.
+
+| What | Reference |
+|---|---|
+| Autonomous purchase with a verifying pack (`VTB Bank`) | [`0x80b83c7b…`](https://sepolia.etherscan.io/tx/0x80b83c7bd4b17ca7e23bad346dd093fe21d4b6b4bdccb33c2d368610c977e5b5), sample pack [`vtb-bank-pack.json`](evidence/vtb-bank-pack.json) |
+| First autonomous purchase | [`0x1529dc22…`](https://sepolia.etherscan.io/tx/0x1529dc22811db41f6f36de197aac952f3e83746be864191dce4a1c587621186e) |
+| Miner registration | [`0x9c6d37c7…`](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f), status at <https://devnode.telegraphprotocol.com/api/miners/4967> |
+| Paid call to our own miner through Telegraph (our test, not independent demand) | [`0xc23dbe05…`](https://sepolia.etherscan.io/tx/0xc23dbe05fd38ef614beeb82e0ed96aff90ccff24841d739547ad1c06ceebe54d), signal `0x0ce6edaf21d812a43cf1f80726fcdf57d34c8410b890003bed3a960a56e4e454` |
+| Paying wallet and miner owner | `0x8d1a7ca01fC8Fa84000A7c7A1cF9e01f644A84B7` |
+| Evaluation material | 66 question pairs for `SANCTIONS_SCREENING_MATCH_GENERAL`, signed by the wallet above; [bounty #78](https://github.com/telegraphprotocol/bounties/issues/78) |
+| Accuracy | [`bench/RESULTS.md`](../miners/sanctions-screener/bench/RESULTS.md), [`bench/HELDOUT.md`](../miners/sanctions-screener/bench/HELDOUT.md) |
+
+**Accuracy on our own benchmarks:** of 155 labelled cases, all 102 listed parties were flagged, against 53 for an exact-match baseline, and 0 of 50 unlisted parties were flagged. On a separate random sample the labelled cases never saw, 89.0% of one-typo variants (325/365) and 88.6% of last-word-dropped variants (273/308) were found, and 1.0% of synthetic unlisted people (3/300) were flagged. We wrote these benchmarks ourselves, and the rule behind the 0 of 50 was adjusted using a false positive from that same set, so they are not an independent audit.
+
+## Known limitations
+
+- **Testnet only.** It is not a production compliance system and has no legal standing.
+- **Missed names.** About 11% of one-typo variants are not found.
+- **Ownership.** Only parents reported to GLEIF are followed. GLEIF does not publish ownership percentages, so a flagged parent means "confirm the share", and many small companies have no LEI. A company GLEIF cannot find comes back REVIEW, because its owners could not be checked.
+- **Name-only input.** A name with no legal form and no chosen type is not treated as a company, so its owners are not followed. `VTB Bank` is an example; choose **Company** or use the LEI.
+- **Wallets.** Only recent Ethereum counterparties, one hop away. Other chains are matched against listed addresses only.
+- **Not covered.** Politically exposed persons, adverse media and litigation.
+- **Second opinion quality.** The Telegraph node chooses the miner, and the choice varies. It has picked miners that are only dataset indexes, whose answer may not be a real screening, and it may pick our own miner, in which case the pack says so. The second opinion is recorded as evidence and does not change the verdict.
+- **Miner ranking.** New miners have a 7-day grace period and are unranked until about 10 Nov 2026. The miner has served only our own test calls so far.
+- **Registration route.** The miner was registered directly on the contract because the older registration site returned a server error, so it belongs to the wallet above and does not appear under an email account.
+- **Evaluation material.** It comes from a labelled benchmark, was written by a script, and takes list names from our own miner's output. We also run a miner on this intent, and this is disclosed on the bounty.
