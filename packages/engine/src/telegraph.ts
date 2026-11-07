@@ -302,6 +302,11 @@ export class TelegraphClient {
     return this.buy('/engine/v1/ask', context ? { query, context } : { query });
   }
 
+  // Names the intent instead of describing it in words, so the node cannot route the request to another intent family.
+  askIntent(intent: string, params: Record<string, unknown>): Promise<Purchase> {
+    return this.buy('/engine/v1/ask', { intent, params });
+  }
+
   askMiner(minerId: string, method: 'GET' | 'POST', endpoint: string, payload: Record<string, unknown>): Promise<Purchase> {
     return this.buy(`/engine/v1/ask/${encodeURIComponent(minerId)}`, { method, endpoint, payload });
   }

@@ -28,6 +28,8 @@ Results are information for a compliance decision, not legal clearance.
 - Serves AI agents through an MCP server and a TypeScript SDK.
 - Runs a registered Telegraph miner covering the US, UN, EU and UK lists in one call.
 
+**What does a check cost?** One Telegraph purchase: $0.01 in test USDC for the second opinion. The sanctions lists, GLEIF and Blockscout are free public data. Spending is capped at $0.05 a check and $5 a day, and past the cap a check still runs without the second opinion.
+
 **Why would someone adopt it?** It gives a clear verdict with its reasons, shows what could not be checked, and refuses to say CLEAR when the owners or counterparties could not be checked. The audit pack is evidence that can be handed to an auditor or counterparty.
 
 **How can someone try it?** Open the live app and press one of the "Try a hard case" examples. No sign-up is needed. Developers can `npm install counterproof-sdk`, and AI agents can add the MCP server with `npx -y counterproof-mcp`; both use the public deployment with no setup.
@@ -100,10 +102,18 @@ Expected: `"ok":true`, with `digest`, `lists` and `purchase` all passing.
 | Submit an empty input | HTTP 400 `MISSING_INPUT` |
 | Submit `dob` as `not-a-date` | HTTP 400 `INVALID_DOB` |
 | Call `/cron/rescreen` without the secret | HTTP 401 |
-| Second opinion fails (no funds, cap reached, node down) | The rest of the check completes and a plain note says what failed; a failed second opinion alone does not change the verdict |
+| Second opinion fails (no funds, cap reached, node down) | The rest of the check completes and a plain note says what failed; a failed second opinion alone does not change the verdict. If the miner fails after payment, Telegraph credits the payment back to the wallet, and the note says so |
 | Company register or block explorer fails | A result that would be CLEAR becomes REVIEW, saying what could not be checked |
 
-**Reproduce it.** Follow [How to run it](#how-to-run-it). We ran those steps from a clean copy with no wallet, and `VTB Bank` returned `BLOCK`. To run the tests:
+**Reproduce it.** Follow [How to run it](#how-to-run-it). We ran those steps from a clean copy with no wallet, and `VTB Bank` returned `BLOCK`. To reproduce the accuracy numbers in one command each (after the screener's `npm ci`; the lists are downloaded on first run):
+
+```bash
+cd miners/sanctions-screener
+npm run bench            # 155 labelled cases, against an exact-match baseline
+npm run bench:heldout    # random held-out sample: typos, dropped words, synthetic unlisted people
+```
+
+To run the tests:
 
 ```bash
 cd packages/engine && npm ci && npm test
@@ -135,7 +145,7 @@ All transactions are on Ethereum Sepolia.
 - **Name-only input.** A name with no legal form and no chosen type is not treated as a company, so its owners are not followed. `VTB Bank` is an example; choose **Company** or use the LEI.
 - **Wallets.** Only recent Ethereum counterparties, one hop away. Other chains are matched against listed addresses only.
 - **Not covered.** Politically exposed persons, adverse media and litigation.
-- **Second opinion quality.** The Telegraph node chooses the miner, and the choice varies. It has picked miners that are only dataset indexes, whose answer may not be a real screening, and it may pick our own miner, in which case the pack says so. The second opinion is recorded as evidence and does not change the verdict.
+- **Second opinion quality.** The app names the sanctions intent, so the request always reaches a sanctions miner, but it sends only the name (the intent takes no date of birth). The Telegraph node chooses the miner, and the choice varies. It has picked miners that are only dataset indexes, whose answer may not be a real screening, and it may pick our own miner, in which case the pack says so. The second opinion is recorded as evidence and does not change the verdict.
 - **Miner ranking.** New miners have a 7-day grace period and are unranked until about 10 Nov 2026. The miner has served only our own test calls so far.
 - **Registration route.** The miner was registered directly on the contract because the older registration site returned a server error, so it belongs to the wallet above and does not appear under an email account.
 - **Evaluation material.** It comes from a labelled benchmark, was written by a script, and takes list names from our own miner's output. We also run a miner on this intent, and this is disclosed on the bounty.

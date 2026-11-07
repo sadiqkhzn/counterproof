@@ -102,12 +102,12 @@ test('failures are explained in plain language, and the technical reason only go
     [new TelegraphError('PAYMENT_FAILED', 'payment not completed: Failed to create payment payload: spendControls'), 'the payment could not be completed'],
     [new TelegraphError('PAYMENT_FAILED', 'payment aborted: quoted 10000 uUSDC would pass the daily cap of 5000000'), "today's spending limit for second opinions has been reached"],
     [new TelegraphError('NO_TEST_NETWORK_OPTION', 'the challenge from /engine/v1/ask offers no exact test-USDC payment'), 'Telegraph asked for a kind of payment this app does not make'],
-    [new TelegraphError('HTTP_502', 'Telegraph answered HTTP 502'), 'Telegraph could not be reached or did not answer'],
+    [new TelegraphError('HTTP_502', 'Telegraph answered HTTP 502'), "the miner failed after payment; Telegraph credits that payment back to this app's wallet"],
     [new Error('socket hang up'), 'Telegraph could not be reached or did not answer'],
   ];
   for (const [error, plain] of cases) {
     const logged: string[] = [];
-    const outcome = await runCheck({ screener: screener(), telegraph: { ask: async () => { throw error; } }, onSecondOpinionFailed: (r) => logged.push(r) }, { input: 'Ivan Petrov', type: 'individual' }, NOW);
+    const outcome = await runCheck({ screener: screener(), telegraph: { askIntent: async () => { throw error; } }, onSecondOpinionFailed: (r) => logged.push(r) }, { input: 'Ivan Petrov', type: 'individual' }, NOW);
     const note = outcome.coverage.find((c) => c.part === 'second opinion')!.note;
     assert.equal(note, `second opinion not checked: ${plain}`);
     assert.deepEqual(logged, [error.message]);
@@ -125,7 +125,7 @@ test('an unreachable register or explorer is named plainly', async () => {
 });
 
 test('a failed second opinion alone leaves a clear result clear', async () => {
-  const telegraph = { ask: async () => { throw new Error('payment was not accepted'); } };
+  const telegraph = { askIntent: async () => { throw new Error('payment was not accepted'); } };
   const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'Ivan Petrov', type: 'individual' }, NOW);
   assert.equal(outcome.pack.verdict.label, 'CLEAR');
   assert.match(outcome.pack.verdict.reasons.at(-1)!, /^Not checked \(second opinion\)/);
@@ -133,7 +133,7 @@ test('a failed second opinion alone leaves a clear result clear', async () => {
 
 test('when Telegraph routes the second opinion to our own miner, the pack says it is not independent', async () => {
   const purchase = { minerId: '731002', minerName: 'Counterproof Sanctions Screener', intent: null, endpoint: null, reasoning: null, result: { label: 'CLEAR' }, costUsd: 0.01, durationMs: 5, signalHash: '0xsig', receipt: null };
-  const outcome = await runCheck({ screener: screener(), telegraph: { ask: async () => purchase } }, { input: 'Ivan Petrov' }, NOW);
+  const outcome = await runCheck({ screener: screener(), telegraph: { askIntent: async () => purchase } }, { input: 'Ivan Petrov' }, NOW);
   assert.equal(outcome.pack.purchases[0]!.purpose, 'second opinion from our own miner, not independent');
   assert.match(outcome.coverage.find((c) => c.part === 'second opinion')!.note, /our own miner, so it is not independent/);
 });
@@ -141,19 +141,19 @@ test('when Telegraph routes the second opinion to our own miner, the pack says i
 test('with a wallet, a second opinion is bought from Telegraph and sealed with its receipt', async () => {
   const asked: string[] = [];
   const telegraph = {
-    ask: async (query: string) => {
-      asked.push(query);
+    askIntent: async (intent: string, params: Record<string, unknown>) => {
+      asked.push(JSON.stringify({ intent, params }));
       return { minerId: '4433', minerName: 'livecert', intent: 'SANCTIONS_SCREENING_MATCH', endpoint: '/screen', reasoning: null, result: { matches: [] }, costUsd: 0.01, durationMs: 300, signalHash: '0xsig', receipt: null };
     },
   };
   const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'Ivan Petrov', type: 'individual', dob: '1974', nationality: 'Cyprus' }, NOW);
-  assert.equal(asked[0], 'Screen "Ivan Petrov" (born 1974, nationality Cyprus) against the OFAC SDN, UN, EU and UK sanctions lists and report any matches with confidence.');
+  assert.equal(asked[0], JSON.stringify({ intent: 'SANCTIONS_SCREENING_MATCH_GENERAL', params: { name: 'Ivan Petrov' } }), 'asked by its intent, which takes only the name');
   assert.deepEqual(outcome.pack.purchases.map((p) => [p.purpose, p.miner_name, p.signal_hash]), [['independent second opinion', 'livecert', '0xsig']]);
   assert.match(outcome.coverage.at(-1)!.note, /bought from Telegraph miner livecert for \$0\.01/);
 });
 
 test('a refused purchase (budget, no funds) is recorded and the check still completes', async () => {
-  const telegraph = { ask: async () => { throw new Error('quoted 10000 uUSDC would pass the daily cap'); } };
+  const telegraph = { askIntent: async () => { throw new Error('quoted 10000 uUSDC would pass the daily cap'); } };
   const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'x', type: 'individual' }, NOW);
   assert.equal(outcome.coverage.at(-1)!.status, 'failed');
   assert.equal(outcome.pack.purchases.length, 0);

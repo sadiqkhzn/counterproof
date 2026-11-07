@@ -10,6 +10,8 @@ import { buildPack, type Pack, type PackCoverage } from './pack.ts';
 import type { ScreenQuery, ScreenerClient } from './screener.ts';
 import type { Purchase, TelegraphClient } from './telegraph.ts';
 
+// The intent the second opinion is bought on.
+const SANCTIONS_INTENT = 'SANCTIONS_SCREENING_MATCH_GENERAL';
 // Our own sanctions miner's id on Telegraph (miners/sanctions-screener/telegraph.yaml).
 const OWN_MINER_ID = '731002';
 const OWN_MINER_PURPOSE = 'second opinion from our own miner, not independent';
@@ -19,7 +21,7 @@ export type CheckDeps = {
   gleif?: Pick<GleifClient, 'record' | 'search' | 'fuzzyNames' | 'parent'>;
   explorer?: Pick<BlockscoutClient, 'transfers'>;
   // When set, an independent second opinion is bought from the Telegraph network and sealed into the pack.
-  telegraph?: Pick<TelegraphClient, 'ask'>;
+  telegraph?: Pick<TelegraphClient, 'askIntent'>;
   // Told the technical reason a second opinion failed, for the server's log. It never goes in the pack.
   onSecondOpinionFailed?: (reason: string) => void;
 };
@@ -61,7 +63,10 @@ const SECOND_OPINION_PROBLEMS: Record<string, string> = {
 function secondOpinionProblem(error: unknown): string {
   // The caps are enforced while signing, so going over one surfaces as a failed payment.
   if (/daily cap/.test((error as Error)?.message ?? '')) return SECOND_OPINION_PROBLEMS.OVER_DAILY_CAP!;
-  return SECOND_OPINION_PROBLEMS[(error as { code?: string })?.code ?? ''] ?? 'Telegraph could not be reached or did not answer';
+  const code = (error as { code?: string })?.code ?? '';
+  // An error after payment is not lost: Telegraph credits a paid call that failed back to the wallet's escrow balance.
+  if (/^HTTP_5\d\d$/.test(code)) return "the miner failed after payment; Telegraph credits that payment back to this app's wallet";
+  return SECOND_OPINION_PROBLEMS[code] ?? 'Telegraph could not be reached or did not answer';
 }
 
 export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date = new Date()): Promise<CheckOutcome> {
@@ -122,10 +127,10 @@ export async function runCheck(deps: CheckDeps, request: CheckInput, now: Date =
     coverage.push({ part: 'second opinion', status: 'not applicable', note: 'no Telegraph wallet configured' });
   } else {
     try {
-      // Routed by intent: the node picks the best-ranked sanctions miner, and it may pick ours. That cannot be excluded
-      // from the request, so such an answer is kept but labelled: it comes from the same lists, so it is not independent.
-      const extra = [request.dob && `born ${request.dob}`, request.nationality && `nationality ${request.nationality}`].filter(Boolean).join(', ');
-      const purchase = await deps.telegraph.ask(`Screen "${input}"${extra ? ` (${extra})` : ''} against the OFAC SDN, UN, EU and UK sanctions lists and report any matches with confidence.`);
+      // Asked by its intent, so the node routes it to a sanctions miner; the intent takes only the name. The node picks the
+      // best-ranked miner, and it may pick ours. That cannot be excluded from the request, so such an answer is kept but
+      // labelled: it comes from the same lists, so it is not independent.
+      const purchase = await deps.telegraph.askIntent(SANCTIONS_INTENT, { name: input });
       const ours = purchase.minerId === OWN_MINER_ID;
       purchases.push({ ...purchase, purpose: ours ? OWN_MINER_PURPOSE : 'independent second opinion' });
       coverage.push({ part: 'second opinion', status: 'checked', note: `bought from Telegraph miner ${purchase.minerName || purchase.minerId} for $${purchase.costUsd.toFixed(2)} (signal ${purchase.signalHash?.slice(0, 12) ?? 'none'}…)${ours ? '; this is our own miner, so it is not independent' : ''}` });
