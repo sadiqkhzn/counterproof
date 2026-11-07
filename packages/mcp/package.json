@@ -1,6 +1,6 @@
 {
   "name": "counterproof-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server for Counterproof: lets any AI agent screen counterparties against the US, UN, EU and UK sanctions lists, follow ownership and wallet exposure, and verify audit packs.",
   "type": "module",
   "engines": {

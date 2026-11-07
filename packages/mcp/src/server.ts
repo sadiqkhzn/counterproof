@@ -71,17 +71,17 @@ export function createServer(deps: McpDeps): McpServer {
       title: 'Verify an audit pack',
       description:
         'Verify a Counterproof audit pack: recomputes its SHA-256 seal locally (detects any edit), then asks Counterproof to confirm the list versions and each Telegraph purchase against the network\'s public signal record.',
-      inputSchema: { pack: z.string().min(2).describe('The audit pack JSON, exactly as returned by counterproof_check or downloaded from the app.') },
+      inputSchema: { pack: z.union([z.string().min(2), z.record(z.string(), z.unknown())]).describe('The audit pack, exactly as returned by counterproof_check or downloaded from the app: its JSON text, or the parsed object.') },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async ({ pack: raw }) => {
       let pack: Pack;
       try {
-        pack = JSON.parse(raw) as Pack;
+        pack = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Pack;
       } catch {
         return { isError: true, content: [text('That is not valid JSON.')] };
       }
-      if (typeof pack.digest !== 'string') return { isError: true, content: [text('That is not a Counterproof audit pack (no digest).')] };
+      if (!pack || typeof pack !== 'object' || typeof pack.digest !== 'string') return { isError: true, content: [text('That is not a Counterproof audit pack (no digest).')] };
       const seal = await checkSeal(pack);
       const lines = [`Local seal check: ${seal.ok ? 'PASS, the pack is exactly as sealed' : `FAIL, the pack was changed (expected ${seal.expected}, got ${seal.actual})`}`];
       try {

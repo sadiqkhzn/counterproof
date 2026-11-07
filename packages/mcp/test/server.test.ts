@@ -80,3 +80,13 @@ test('verify recomputes the seal locally and catches an edited pack', async () =
   const junk = await client.callTool({ name: 'counterproof_verify_pack', arguments: { pack: '{"hello":1}' } });
   assert.equal(junk.isError, true);
 });
+
+test('verify also takes the pack as a JSON object, as some agents send it', async () => {
+  const client = await connect({});
+  const ok = textOf(await client.callTool({ name: 'counterproof_verify_pack', arguments: { pack } }));
+  assert.match(ok, /Local seal check: PASS/);
+  const forged = textOf(await client.callTool({ name: 'counterproof_verify_pack', arguments: { pack: { ...pack, verdict: { ...pack.verdict, label: 'CLEAR' } } } }));
+  assert.match(forged, /Local seal check: FAIL, the pack was changed/);
+  const junk = await client.callTool({ name: 'counterproof_verify_pack', arguments: { pack: { hello: 1 } } });
+  assert.equal(junk.isError, true);
+});
