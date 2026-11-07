@@ -49,3 +49,9 @@ test('rejects bad input with a specific code', () => {
   assert.equal(code({ q: 'x', nationality: 'Atlantis' }), 'INVALID_NATIONALITY');
   assert.equal(code({ q: 'x', nationality: 'EU' }), 'INVALID_NATIONALITY');
 });
+
+test('takes the intent\'s own parameter name as well as q', () => {
+  assert.equal(parseScreenRequest({ name: ' VTB Bank ' }, NOW).input, 'VTB Bank');
+  assert.equal(parseScreenRequest({ q: 'Katanga', name: 'ignored' }, NOW).input, 'Katanga', 'q wins when both are sent');
+  assert.equal(code({ name: '' }), 'MISSING_INPUT');
+});

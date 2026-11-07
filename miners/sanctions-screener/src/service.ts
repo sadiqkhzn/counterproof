@@ -18,6 +18,12 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
   is_match: boolean;
   screened_at: string;
   lists: ListProvenance[];
+  // The fields SANCTIONS_SCREENING_MATCH_GENERAL defines, so routed requests are scored on our answer as the network
+  // reads it. `matched` is a name match on any list (REVIEW or BLOCK), as the intent counts near-matches.
+  name: string;
+  matched: boolean;
+  matches: { name: string | null; list: string; score: number; verdict: string; notice: string | null }[];
+  match_score: number;
 };
 
 export class IncompleteListsError extends Error {
@@ -63,6 +69,18 @@ export class ScreeningService {
     for (const regime of missing) regimes[regime] = 'unavailable';
     const summary =
       missing.length > 0 ? `${result.summary} Not checked: the ${missing.join(', ')} list${missing.length > 1 ? 's were' : ' was'} unavailable.` : result.summary;
-    return { ...result, regimes, summary, is_match: result.label === 'BLOCK', screened_at: now.toISOString(), lists: this.lists };
+    const matches = result.candidates.map((c) => ({ name: c.matched_name, list: c.regime, score: c.score, verdict: c.verdict, notice: c.notice }));
+    return {
+      ...result,
+      regimes,
+      summary,
+      is_match: result.label === 'BLOCK',
+      screened_at: now.toISOString(),
+      lists: this.lists,
+      name: result.input.value,
+      matched: result.label !== 'CLEAR',
+      matches,
+      match_score: matches.length > 0 ? Math.max(...matches.map((m) => m.score)) : 0,
+    };
   }
 }

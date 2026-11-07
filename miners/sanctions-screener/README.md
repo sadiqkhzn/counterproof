@@ -37,7 +37,7 @@ Docker: `docker build -t sanctions-screener . && docker run -p 8080:8080 -v scre
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `q` | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), a company LEI, or a wallet address on any listed chain. At most 200 characters |
+| `q` (or `name`) | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), a company LEI, or a wallet address on any listed chain. At most 200 characters |
 | `type` | no | `individual`, `entity`, `vessel` or `aircraft` |
 | `dob` | no | `YYYY-MM-DD` or `YYYY`, for a person |
 | `nationality` | no | Country name in English or ISO 3166 code, e.g. `Iraq`, `Russian Federation`, `North Korea`, `IQ`. Unrecognised values are rejected |
@@ -48,6 +48,7 @@ Key response fields:
 |---|---|
 | `label` | `BLOCK` (confirmed listing), `REVIEW` (possible match, needs a human), `CLEAR` |
 | `is_match` | `true` only for `BLOCK` |
+| `name`, `matched`, `matches`, `match_score` | The fields `SANCTIONS_SCREENING_MATCH_GENERAL` defines: the input, a name match on any list (`REVIEW` or `BLOCK`), the matching entries and the best score |
 | `confidence` | Score of the top candidate; for `CLEAR`, 1 minus the closest near-miss |
 | `regimes` | Per list: `match`, `possible`, `clear` or `unavailable` |
 | `candidates[]` | Matched name or identifier, list, programmes, listing date, official notice link, score and `reasons[]` |
@@ -99,7 +100,7 @@ Deployed on Vercel at <https://counterproof-screener.vercel.app> (the `Dockerfil
 
 1. `npm run check:yaml`, then validate it with Telegraph's [YAML guide](https://anjoman.ai/docs/miners/yaml-config). New miners register at <https://anjoman.ai/dashboard/earn> or directly on the contract.
 2. Registered on 3 Nov 2026: registration ID 4967, id 731002, status active ([transaction](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f)). The on-chain hash is the SHA-256 of `telegraph.yaml`, so changing that file needs an update transaction with the new hash.
-3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The `intent_mapping` block tells the router how to fill `q`, `dob` and `nationality` from a request and which fields to return.
+3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The config declares only `/screen` and uses the intent's own parameter `name`. The `intent_mapping` block tells the router how to fill it and which fields to return.
 
 ## Data sources
 

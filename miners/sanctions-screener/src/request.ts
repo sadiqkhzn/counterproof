@@ -42,8 +42,9 @@ function parseBirth(dob: string, now: Date): { birthDate: string | null; birthYe
 }
 
 export function parseScreenRequest(raw: Record<string, unknown>, now: Date = new Date()): Query {
-  const input = optionalString(raw, 'q');
-  if (!input) throw new InputError('MISSING_INPUT', 'q is required: a name, company, vessel IMO number or crypto wallet address');
+  // The intent's own parameter is `name`; `q` is this API's original name for it and wins if both are sent.
+  const input = optionalString(raw, 'q') ?? optionalString(raw, 'name');
+  if (!input) throw new InputError('MISSING_INPUT', 'q (or name) is required: a name, company, vessel IMO number or crypto wallet address');
   if (input.length > MAX_INPUT_LENGTH) throw new InputError('INPUT_TOO_LONG', `q is limited to ${MAX_INPUT_LENGTH} characters`);
 
   const type = optionalString(raw, 'type');

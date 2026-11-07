@@ -44,7 +44,7 @@ endpoints:
     params:
       query:
         required:
-          - name: q
+          - name: name
             type: string
             intents: ["*"]
             description: "What to screen: a person's or company's name (any script transliterated to Latin, e.g. Saddam Hussein al-Tikriti), a 7-digit IMO number (IMO 9562233), a 20-character company LEI (253400V1H6ART1UQ0N98), or a wallet address on any chain the lists publish (EVM, TRON, Bitcoin, Monero, Litecoin, Solana, XRP and others). At most 200 characters."
@@ -61,22 +61,14 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Country of nationality, as an English name or ISO 3166 two-letter code, e.g. Iraq, Russian Federation, North Korea, IQ."
-  - path: /lists
-    external_path: /lists
-    method: GET
-    description: The version of each sanctions list currently loaded (published date, fetch time, SHA-256, entry count) and any list that is unavailable.
-  - path: /healthz
-    external_path: /healthz
-    method: GET
-    description: Readiness check. Returns {"ok":true} once the lists are loaded, 503 before.
 
 # How the router turns a request for the intent into a call, and which fields it returns to the buyer.
 intent_mapping:
   SANCTIONS_SCREENING_MATCH_GENERAL:
     endpoint: /screen
     input:
-      q:
-        from: subject
+      name:
+        from: name
         how: Copy the one person, company or vessel name, IMO number, LEI or wallet address verbatim, without the date of birth or country.
       dob:
         from: dob
@@ -85,6 +77,15 @@ intent_mapping:
         from: nationality
         how: The person's country or nationality, only if the request gives one; otherwise leave it out.
     output:
+      name:
+        path: name
+      matched:
+        path: matched
+      matches:
+        path: matches
+      match_score:
+        path: match_score
+        unit: fraction (0-1)
       label:
         path: label
         how: "CLEAR, REVIEW or BLOCK. Only BLOCK is a confirmed listing."
@@ -108,9 +109,9 @@ intent_mapping:
 
 input_schema:
   type: object
-  required: [q]
+  required: [name]
   properties:
-    q: { type: string, minLength: 1, maxLength: 200 }
+    name: { type: string, minLength: 1, maxLength: 200 }
     type: { type: string, enum: [individual, entity, vessel, aircraft] }
     dob: { type: string, pattern: "^\\d{4}(-\\d{2}-\\d{2})?$" }
     nationality: { type: string, maxLength: 60 }
@@ -118,6 +119,10 @@ input_schema:
 output_schema:
   type: object
   properties:
+    name: { type: string, description: "The person, entity, vessel or wallet screened" }
+    matched: { type: boolean, description: "true for a name match on any list (REVIEW or BLOCK), including near-matches" }
+    matches: { type: array, description: "Matching list entries: name, list, score, verdict, official notice" }
+    match_score: { type: number, minimum: 0, maximum: 1, description: "Best match score, 0 to 1" }
     label: { type: string, enum: [CLEAR, REVIEW, BLOCK] }
     is_match: { type: boolean, description: "true only for BLOCK: a confirmed listing" }
     confidence: { type: number, minimum: 0, maximum: 1 }

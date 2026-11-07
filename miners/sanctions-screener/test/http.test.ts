@@ -51,6 +51,21 @@ test('GET /screen returns the verdict with list provenance', async () => {
   assert.match(body.screened_at, /^\d{4}-\d{2}-\d{2}T/);
 });
 
+test('answers in the intent\'s own fields, asked by name', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  const { status: code, body } = await getJson(`/screen?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
+  assert.equal(code, 200);
+  assert.equal(body.name, 'Katanga Germain');
+  assert.equal(body.matched, true);
+  assert.ok(body.match_score > 0.9 && body.match_score <= 1);
+  assert.ok(Array.isArray(body.matches) && body.matches.length > 0);
+  assert.equal(typeof body.matches[0].name, 'string');
+  const clear = (await getJson('/screen?name=Zyxwvut%20Qponmlk')).body;
+  assert.equal(clear.matched, false);
+  assert.equal(clear.match_score, 0);
+  assert.deepEqual(clear.matches, []);
+});
+
 test('POST /screen accepts a JSON body', async () => {
   current = new ScreeningService(entries, REGIMES.map(status));
   const { status: code, body } = await post(JSON.stringify({ q: 'IMO 9562233' }));
