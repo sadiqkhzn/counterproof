@@ -35,7 +35,7 @@ Docker: `docker build -t sanctions-screener . && docker run -p 8080:8080 -v scre
 
 `GET /screen?q=Germain%20Katanga&dob=1978-04-28`, or `POST /screen` with `{"q": "...", "type": "...", "dob": "...", "nationality": "..."}`.
 
-`/verdict` takes the same parameters and returns a short answer for the Telegraph network, whose scoring model reads at most 512 tokens. The verdict comes first (`name`, `matched`, `label`, `summary`, `confidence`), then the top 3 matches, the official notice of the top match, the result per list and each list's published date: about 150 to 270 tokens, against 500 to 2,600 for `/screen`. `/screen` keeps the full evidence (every candidate with its reasons, near-misses, list hashes) for the Counterproof app.
+`/verdict` takes the same parameters and returns a short answer for the Telegraph network, whose scoring model reads at most 512 tokens. It holds the verdict (`name`, `matched`, `label`, `summary`, `confidence`), the top 3 matches, the official notice of the top match, the result per list and each list's published date: about 150 to 270 tokens, against 500 to 2,600 for `/screen`, so the whole answer fits. (Telegraph stores the fields in alphabetical order, so their order in the answer does not matter.) `/screen` keeps the full evidence (every candidate with its reasons, near-misses, list hashes) for the Counterproof app.
 
 | Parameter | Required | Meaning |
 |---|---|---|
@@ -101,7 +101,7 @@ Results describe what the official lists contain. They are information for a com
 Deployed on Vercel at <https://counterproof-screener.vercel.app> (the `Dockerfile` with a volume at `/app/data` also works). It serves its own config at `/telegraph.yaml`, so the registry can read it although this repository is private.
 
 1. `npm run check:yaml`, then validate it with Telegraph's [YAML guide](https://anjoman.ai/docs/miners/yaml-config). New miners register at <https://anjoman.ai/dashboard/earn> or directly on the contract.
-2. Registered on 3 Nov 2026 as registration 4967 ([transaction](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f)), and updated on 8 Nov 2026 with `updateMiner`, which issued registration 5136 ([transaction](https://sepolia.etherscan.io/tx/0xfde5a471f555c682684ff79f12c3379960c8f04781179e6ab6e95b77b57031ba)); id 731002. The on-chain hash is the SHA-256 of `telegraph.yaml`, so changing that file needs another `updateMiner` with the new hash, and each update issues a new registration id.
+2. Registered on 3 Nov 2026 as registration 4967 ([transaction](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f)), and updated on 8 Nov 2026 with `updateMiner`, which issued registration 5136 ([transaction](https://sepolia.etherscan.io/tx/0xfde5a471f555c682684ff79f12c3379960c8f04781179e6ab6e95b77b57031ba)), then again for the short `/verdict` answer, which issued registration 5138 ([transaction](https://sepolia.etherscan.io/tx/0x38d1d98c6b2a71af6d7a026f003221a7fd0b50cfe6fa11ac6e2b440b35faaec3)); id 731002. The on-chain hash is the SHA-256 of `telegraph.yaml`, so changing that file needs another `updateMiner` with the new hash, and each update issues a new registration id.
 3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The config declares one endpoint, served by `/verdict`, and uses the intent's own parameter `name`. The `intent_mapping` block tells the router how to fill it and which fields to return.
 
 ## Data sources

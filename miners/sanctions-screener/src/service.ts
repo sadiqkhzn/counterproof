@@ -26,8 +26,9 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
   match_score: number;
 };
 
-// The short answer served to the Telegraph network. Its scoring model reads at most 512 tokens, so the verdict comes
-// first and the detail is cut to the top matches and each list's published date; /screen keeps the full evidence.
+// The short answer served to the Telegraph network. Its scoring model reads at most 512 tokens, so the detail is cut to
+// the top matches and each list's published date and the whole answer fits (the node stores fields in alphabetical
+// order, so their order here does not matter); /screen keeps the full evidence.
 export type VerdictResponse = {
   name: string;
   matched: boolean;
