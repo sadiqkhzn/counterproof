@@ -7,7 +7,7 @@
     "node": ">=22.18"
   },
   "bin": {
-    "counterproof-mcp": "./dist/mcp/src/main.js"
+    "counterproof-mcp": "dist/mcp/src/main.js"
   },
   "license": "MIT",
   "scripts": {
