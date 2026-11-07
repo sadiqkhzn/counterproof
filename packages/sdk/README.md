@@ -1,11 +1,16 @@
-# @counterproof/sdk
+# counterproof-sdk
 
 A TypeScript client for Counterproof, with no dependencies. It works in Node 22+, browsers, Deno and Bun.
 
-```ts
-import { CounterproofClient, checkSeal } from '@counterproof/sdk';
+```bash
+npm install counterproof-sdk
+```
 
-const cp = new CounterproofClient({ baseUrl: 'https://your-counterproof-host' });
+```ts
+import { CounterproofClient, checkSeal } from 'counterproof-sdk';
+
+// The public deployment runs on testnet. Point baseUrl at your own deployment if you run one.
+const cp = new CounterproofClient({ baseUrl: 'https://counterproof-app.vercel.app' });
 
 const { pack, coverage, company } = await cp.check({ input: 'SBERBANK CIB (UK) LIMITED', type: 'entity' });
 pack.verdict.label;    // 'REVIEW': its ultimate parent is on a sanctions list

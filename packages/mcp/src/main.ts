@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// stdio entry point. COUNTERPROOF_URL is the app; COUNTERPROOF_SCREENER_URL (optional) adds the list-only tool.
+// stdio entry point. COUNTERPROOF_URL is the app and COUNTERPROOF_SCREENER_URL the list-only screener; both default to the
+// public testnet deployment, and setting COUNTERPROOF_SCREENER_URL to an empty string turns the list-only tool off.
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CounterproofClient, CounterproofError } from '../../sdk/src/index.ts';
 import { createServer } from './server.ts';
 
-const appUrl = process.env.COUNTERPROOF_URL ?? 'http://localhost:3000';
-const screenerUrl = process.env.COUNTERPROOF_SCREENER_URL;
+const appUrl = process.env.COUNTERPROOF_URL ?? 'https://counterproof-app.vercel.app';
+const screenerUrl = process.env.COUNTERPROOF_SCREENER_URL ?? 'https://counterproof-screener.vercel.app';
 const client = new CounterproofClient({ baseUrl: appUrl });
 
 const server = createServer({

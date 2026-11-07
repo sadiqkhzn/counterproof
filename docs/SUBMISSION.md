@@ -30,7 +30,7 @@ Results are information for a compliance decision, not legal clearance.
 
 **Why would someone adopt it?** It gives a clear verdict with its reasons, shows what could not be checked, and refuses to say CLEAR when the owners or counterparties could not be checked. The audit pack is evidence that can be handed to an auditor or counterparty.
 
-**How can someone try it?** Open the live app and press one of the "Try a hard case" examples. No sign-up is needed. Agents can use the MCP server in [`packages/mcp`](../packages/mcp).
+**How can someone try it?** Open the live app and press one of the "Try a hard case" examples. No sign-up is needed. Developers can `npm install counterproof-sdk`, and AI agents can add the MCP server with `npx -y counterproof-mcp`; both use the public deployment with no setup.
 
 No outside customers or users are claimed. The activity listed below is our own testing.
 

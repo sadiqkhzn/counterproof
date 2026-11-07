@@ -1,4 +1,4 @@
-// @counterproof/sdk: a dependency-free client for the Counterproof API, and a seal check that runs on your side.
+// counterproof-sdk: a dependency-free client for the Counterproof API, and a seal check that runs on your side.
 // Works in Node 22+, browsers, Deno and Bun (uses fetch and WebCrypto only).
 
 export type Label = 'CLEAR' | 'REVIEW' | 'BLOCK';

@@ -1,5 +1,5 @@
 {
-  "name": "@counterproof/sdk",
+  "name": "counterproof-sdk",
   "version": "0.1.0",
   "description": "TypeScript client for Counterproof: sanctions, ownership and wallet-exposure checks with sealed audit packs you can verify yourself.",
   "type": "module",
@@ -7,16 +7,35 @@
     "node": ">=22.18"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
-  "files": ["src", "README.md"],
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "license": "MIT",
   "scripts": {
     "test": "node --test \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build && npm test"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "typescript": "^5.8.0"
-  }
+  },
+  "keywords": [
+    "sanctions",
+    "ofac",
+    "compliance",
+    "kyc",
+    "audit",
+    "telegraph",
+    "x402"
+  ],
+  "homepage": "https://counterproof-app.vercel.app",
+  "author": "Sadiq Khan"
 }

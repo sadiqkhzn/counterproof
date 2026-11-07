@@ -1,5 +1,5 @@
 {
-  "name": "@counterproof/mcp",
+  "name": "counterproof-mcp",
   "version": "0.1.0",
   "description": "MCP server for Counterproof: lets any AI agent screen counterparties against the US, UN, EU and UK sanctions lists, follow ownership and wallet exposure, and verify audit packs.",
   "type": "module",
@@ -7,13 +7,15 @@
     "node": ">=22.18"
   },
   "bin": {
-    "counterproof-mcp": "./src/main.ts"
+    "counterproof-mcp": "./dist/mcp/src/main.js"
   },
   "license": "MIT",
   "scripts": {
     "start": "node src/main.ts",
     "test": "node --test \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build && npm test"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -22,5 +24,20 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
     "zod": "4.6.6"
-  }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "sanctions",
+    "ofac",
+    "compliance",
+    "agents",
+    "telegraph"
+  ],
+  "homepage": "https://counterproof-app.vercel.app",
+  "author": "Sadiq Khan"
 }

@@ -22,8 +22,8 @@ Built for the Telegraph Hackathon Season II (Apps & Agents · Miners · Evaluato
 | [`miners/metar-history`](miners/metar-history) | Telegraph miner for `WEATHER_FORECAST_VERIFY`: full METAR history for any airport since 1990 | working, 23 tests |
 | [`app`](app) | The Counterproof web app and JSON API: one box, verdict with reasons, ownership chain, wallet exposure, Telegraph second opinion, sealed audit pack and verifier | working |
 | [`packages/engine`](packages/engine) | Evidence engine: GLEIF ownership, Ethereum exposure, Telegraph purchases with spending caps, audit packs | working |
-| [`packages/sdk`](packages/sdk) | Dependency-free TypeScript client, with a local seal check for audit packs | working |
-| [`packages/mcp`](packages/mcp) | MCP server: `counterproof_check`, `counterproof_verify_pack`, `sanctions_screen` for any AI agent | working |
+| [`packages/sdk`](packages/sdk) | Dependency-free TypeScript client, with a local seal check for audit packs (`counterproof-sdk` on npm) | working |
+| [`packages/mcp`](packages/mcp) | MCP server: `counterproof_check`, `counterproof_verify_pack`, `sanctions_screen` for any AI agent (`npx -y counterproof-mcp`) | working |
 
 ## Principles
 
