@@ -141,6 +141,17 @@ All transactions are on Ethereum Sepolia.
 
 **Accuracy on our own benchmarks:** of 155 labelled cases, all 102 listed parties were flagged, against 53 for an exact-match baseline, and 0 of 50 unlisted parties were flagged. On a separate random sample the labelled cases never saw, 89.0% of one-typo variants (325/365) and 88.6% of last-word-dropped variants (273/308) were found, and 1.0% of synthetic unlisted people (3/300) were flagged. We wrote these benchmarks ourselves, and the rule behind the 0 of 50 was adjusted using a false positive from that same set, so they are not an independent audit.
 
+## Public updates
+
+| Date (UTC) | Update | Link |
+|---|---|---|
+| 3 Nov 2026 | Introduction in the showcase channel, with the first autonomous purchase | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1567285145457655828) |
+| 7 Nov 2026 | Demo video: the ownership case, the Telegraph purchase, the tamper check and the live miner | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568687997166166026), [X](https://x.com/sadiqkhzn/status/2119129643517432188), [YouTube](https://youtu.be/D4FTeCjQ6Us) |
+| 7 Nov 2026 | `counterproof-mcp` and `counterproof-sdk` on npm, so any agent can use it with one line | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568715684362457252), [npm](https://www.npmjs.com/package/counterproof-mcp) |
+| 8 Nov 2026 | Findings from training a sanctions evaluator adapter, shared on the bounty | [GitHub](https://github.com/telegraphprotocol/bounties/issues/78#issuecomment-6714122192) |
+
+Contributions to Telegraph's own repositories: 66 evaluation question pairs ([bounty #78](https://github.com/telegraphprotocol/bounties/issues/78)), a fix for two adapter-kit bugs ([telegraph-wasm-baseline#9](https://github.com/telegraphprotocol/telegraph-wasm-baseline/pull/9)) and a docs link fix ([bounties#172](https://github.com/telegraphprotocol/bounties/pull/172)).
+
 ## Known limitations
 
 - **Testnet only.** It is not a production compliance system and has no legal standing.
