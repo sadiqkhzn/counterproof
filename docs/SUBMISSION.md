@@ -7,7 +7,7 @@
 | Tracks | Apps & Agents; Miners; Evaluators (test material only) |
 | Missions | 01 Exchange, 04 Legal, 08 Commodities |
 | Live app | <https://counterproof-app.vercel.app> |
-| Live miner | <https://counterproof-screener.vercel.app> (Telegraph registration 4967, id 731002) |
+| Live miner | <https://counterproof-screener.vercel.app> (Telegraph registration 5136, id 731002; first registered on 3 Nov as 4967) |
 | Demo video | <https://youtu.be/D4FTeCjQ6Us> (about 4 minutes) |
 | Network | Testnet: Telegraph test USDC on Ethereum Sepolia (`eip155:11155111`). No real money moves |
 
@@ -129,7 +129,9 @@ All transactions are on Ethereum Sepolia.
 |---|---|
 | Autonomous purchase with a verifying pack (`VTB Bank`) | [`0x80b83c7b…`](https://sepolia.etherscan.io/tx/0x80b83c7bd4b17ca7e23bad346dd093fe21d4b6b4bdccb33c2d368610c977e5b5), sample pack [`vtb-bank-pack.json`](evidence/vtb-bank-pack.json) |
 | First autonomous purchase | [`0x1529dc22…`](https://sepolia.etherscan.io/tx/0x1529dc22811db41f6f36de197aac952f3e83746be864191dce4a1c587621186e) |
-| Miner registration | [`0x9c6d37c7…`](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f), status at <https://devnode.telegraphprotocol.com/api/miners/4967> |
+| Miner registration (3 Nov) | [`0x9c6d37c7…`](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f), registration 4967 |
+| Miner update (8 Nov, after the fix below) | [`0xfde5a471…`](https://sepolia.etherscan.io/tx/0xfde5a471f555c682684ff79f12c3379960c8f04781179e6ab6e95b77b57031ba), registration 5136, status at <https://devnode.telegraphprotocol.com/api/miners/5136> |
+| Paid call to our miner naming the intent, after the fix: VTB Bank, BLOCK, `matched: true` (our test) | [`0xfb7d7fec…`](https://sepolia.etherscan.io/tx/0xfb7d7fec3d7ad57c3aa65b3912cf98f389c0afe355d3e24aa8447a4aa7b26f96), signal `0xa29f008f7d96a9199185627ae489e2b30a568edb6b223a381164b7d7809f9ec5` |
 | Paid call to our own miner through Telegraph (our test, not independent demand) | [`0xc23dbe05…`](https://sepolia.etherscan.io/tx/0xc23dbe05fd38ef614beeb82e0ed96aff90ccff24841d739547ad1c06ceebe54d), signal `0x0ce6edaf21d812a43cf1f80726fcdf57d34c8410b890003bed3a960a56e4e454` |
 | Paying wallet and miner owner | `0x8d1a7ca01fC8Fa84000A7c7A1cF9e01f644A84B7` |
 | Evaluation material | 66 question pairs for `SANCTIONS_SCREENING_MATCH_GENERAL`, signed by the wallet above; [bounty #78](https://github.com/telegraphprotocol/bounties/issues/78) |
@@ -146,6 +148,7 @@ All transactions are on Ethereum Sepolia.
 - **Wallets.** Only recent Ethereum counterparties, one hop away. Other chains are matched against listed addresses only.
 - **Not covered.** Politically exposed persons, adverse media and litigation.
 - **Second opinion quality.** The app names the sanctions intent, so the request always reaches a sanctions miner, but it sends only the name (the intent takes no date of birth). The Telegraph node chooses the miner, and the choice varies. It has picked miners that are only dataset indexes, whose answer may not be a real screening, and it may pick our own miner, in which case the pack says so. The second opinion is recorded as evidence and does not change the verdict.
-- **Miner ranking.** New miners have a 7-day grace period and are unranked until about 10 Nov 2026. The miner has served only our own test calls so far.
+- **Miner ranking.** New registrations have a 7-day grace period before they are ranked, and no evaluator adapter is live for `SANCTIONS_SCREENING_MATCH` yet, so sanctions miners are not yet ranked on answer quality. The miner has served only our own test calls so far.
+- **A bug we found and fixed.** Until 8 Nov, a buyer that named the intent sent `name`, which the miner did not read, and the request reached the miner's list-status endpoint instead of a screening. The miner now accepts `name`, declares only `/screen`, and answers in the intent's own fields. The fix needed a registration update, so the registration id changed from 4967 to 5136.
 - **Registration route.** The miner was registered directly on the contract because the older registration site returned a server error, so it belongs to the wallet above and does not appear under an email account.
 - **Evaluation material.** It comes from a labelled benchmark, was written by a script, and takes list names from our own miner's output. We also run a miner on this intent, and this is disclosed on the bounty.
