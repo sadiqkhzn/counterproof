@@ -82,7 +82,8 @@ export function createHandler(getService: () => ScreeningService | null) {
       return;
     }
 
-    if (url.pathname === '/screen' && (req.method === 'GET' || req.method === 'POST')) {
+    // /screen gives the full evidence; /verdict the short form the Telegraph network scores (see VerdictResponse).
+    if ((url.pathname === '/screen' || url.pathname === '/verdict') && (req.method === 'GET' || req.method === 'POST')) {
       const service = getService();
       if (!service) {
         send(res, 503, { error: { code: 'LISTS_LOADING', message: 'Sanctions lists are still loading; retry shortly' } });
@@ -90,7 +91,7 @@ export function createHandler(getService: () => ScreeningService | null) {
       }
       try {
         const raw = req.method === 'GET' ? Object.fromEntries(url.searchParams) : await readJson(req);
-        send(res, 200, service.screen(raw));
+        send(res, 200, url.pathname === '/verdict' ? service.verdict(raw) : service.screen(raw));
       } catch (error) {
         if (error instanceof IncompleteListsError) {
           send(res, 503, { error: { code: 'LISTS_INCOMPLETE', message: error.message, missing: error.missing } });
@@ -103,6 +104,6 @@ export function createHandler(getService: () => ScreeningService | null) {
       return;
     }
 
-    send(res, 404, { error: { code: 'NOT_FOUND', message: 'Use GET or POST /screen, GET /lists or GET /healthz' } });
+    send(res, 404, { error: { code: 'NOT_FOUND', message: 'Use GET or POST /screen or /verdict, GET /lists or GET /healthz' } });
   };
 }

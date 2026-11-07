@@ -66,6 +66,44 @@ test('answers in the intent\'s own fields, asked by name', async () => {
   assert.deepEqual(clear.matches, []);
 });
 
+test('GET /verdict answers in a short form with the verdict first', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
+  assert.equal(code, 200);
+  assert.deepEqual(Object.keys(body).slice(0, 5), ['name', 'matched', 'label', 'summary', 'confidence'], 'the verdict comes first');
+  assert.equal(body.name, 'Katanga Germain');
+  assert.equal(body.matched, true);
+  assert.equal(body.label, 'BLOCK');
+  assert.equal(body.is_match, true);
+  assert.ok(body.matches.length >= 1 && body.matches.length <= 3);
+  assert.deepEqual(Object.keys(body.matches[0]), ['name', 'list', 'score', 'verdict']);
+  assert.match(body.notice, /^https?:\/\//, 'the top match keeps its official notice');
+  assert.deepEqual(Object.keys(body.list_versions), ['US', 'UN', 'EU', 'UK']);
+  assert.equal(body.candidates, undefined);
+  assert.equal(body.near_misses, undefined);
+  assert.equal(body.lists, undefined);
+});
+
+test('/verdict stays short when many names come close', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  for (const q of ['Katanga', 'Bank', 'Mohammad Ali', 'Trading Company']) {
+    const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent(q)}`);
+    assert.equal(code, 200);
+    assert.ok(body.matches.length <= 3, q);
+    assert.ok(JSON.stringify(body).length < 1200, `${q}: ${JSON.stringify(body).length} characters`);
+  }
+});
+
+test('/verdict reports a clear result and bad input the same way as /screen', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  const clear = (await getJson('/verdict?name=Zyxwvut%20Qponmlk')).body;
+  assert.deepEqual([clear.matched, clear.label, clear.match_score, clear.matches, clear.notice], [false, 'CLEAR', 0, [], null]);
+  assert.equal((await getJson('/verdict')).body.error.code, 'MISSING_INPUT');
+  assert.equal((await getJson('/verdict?q=x&type=company')).status, 400);
+  const post = await getJson('/verdict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Katanga Germain', dob: '1978-04-28' }) });
+  assert.equal(post.body.label, 'BLOCK');
+});
+
 test('POST /screen accepts a JSON body', async () => {
   current = new ScreeningService(entries, REGIMES.map(status));
   const { status: code, body } = await post(JSON.stringify({ q: 'IMO 9562233' }));

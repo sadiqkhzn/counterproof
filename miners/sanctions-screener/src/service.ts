@@ -26,6 +26,25 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
   match_score: number;
 };
 
+// The short answer served to the Telegraph network. Its scoring model reads at most 512 tokens, so the verdict comes
+// first and the detail is cut to the top matches and each list's published date; /screen keeps the full evidence.
+export type VerdictResponse = {
+  name: string;
+  matched: boolean;
+  label: ScreenResponse['label'];
+  summary: string;
+  confidence: number;
+  match_score: number;
+  is_match: boolean;
+  matches: { name: string | null; list: string; score: number; verdict: string }[];
+  notice: string | null;
+  regimes: ScreenResponse['regimes'];
+  list_versions: Partial<Record<Regime, string>>;
+  screened_at: string;
+};
+
+const VERDICT_MATCHES = 3;
+
 export class IncompleteListsError extends Error {
   readonly missing: Regime[];
   constructor(missing: Regime[]) {
@@ -81,6 +100,29 @@ export class ScreeningService {
       matched: result.label !== 'CLEAR',
       matches,
       match_score: matches.length > 0 ? Math.max(...matches.map((m) => m.score)) : 0,
+    };
+  }
+
+  verdict(raw: Record<string, unknown>, now: Date = new Date()): VerdictResponse {
+    const full = this.screen(raw, now);
+    const list_versions: Partial<Record<Regime, string>> = {};
+    for (const regime of Object.keys(full.regimes) as Regime[]) {
+      const loaded = full.lists.find((l) => l.regime === regime);
+      list_versions[regime] = loaded ? (loaded.published_at?.slice(0, 10) ?? 'date not published') : 'unavailable';
+    }
+    return {
+      name: full.name,
+      matched: full.matched,
+      label: full.label,
+      summary: full.summary,
+      confidence: full.confidence,
+      match_score: full.match_score,
+      is_match: full.is_match,
+      matches: full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict })),
+      notice: full.matches[0]?.notice ?? null,
+      regimes: full.regimes,
+      list_versions,
+      screened_at: full.screened_at,
     };
   }
 }

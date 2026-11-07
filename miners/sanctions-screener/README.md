@@ -35,6 +35,8 @@ Docker: `docker build -t sanctions-screener . && docker run -p 8080:8080 -v scre
 
 `GET /screen?q=Germain%20Katanga&dob=1978-04-28`, or `POST /screen` with `{"q": "...", "type": "...", "dob": "...", "nationality": "..."}`.
 
+`/verdict` takes the same parameters and returns a short answer for the Telegraph network, whose scoring model reads at most 512 tokens. The verdict comes first (`name`, `matched`, `label`, `summary`, `confidence`), then the top 3 matches, the official notice of the top match, the result per list and each list's published date: about 150 to 270 tokens, against 500 to 2,600 for `/screen`. `/screen` keeps the full evidence (every candidate with its reasons, near-misses, list hashes) for the Counterproof app.
+
 | Parameter | Required | Meaning |
 |---|---|---|
 | `q` (or `name`) | yes | A name (any script, transliterated to Latin), an IMO number (`IMO 9562233`), a company LEI, or a wallet address on any listed chain. At most 200 characters |
@@ -100,7 +102,7 @@ Deployed on Vercel at <https://counterproof-screener.vercel.app> (the `Dockerfil
 
 1. `npm run check:yaml`, then validate it with Telegraph's [YAML guide](https://anjoman.ai/docs/miners/yaml-config). New miners register at <https://anjoman.ai/dashboard/earn> or directly on the contract.
 2. Registered on 3 Nov 2026 as registration 4967 ([transaction](https://sepolia.etherscan.io/tx/0x9c6d37c7a99715d087888a8592f493eea40e90ba40fa5bcf52f9c55d8341316f)), and updated on 8 Nov 2026 with `updateMiner`, which issued registration 5136 ([transaction](https://sepolia.etherscan.io/tx/0xfde5a471f555c682684ff79f12c3379960c8f04781179e6ab6e95b77b57031ba)); id 731002. The on-chain hash is the SHA-256 of `telegraph.yaml`, so changing that file needs another `updateMiner` with the new hash, and each update issues a new registration id.
-3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The config declares only `/screen` and uses the intent's own parameter `name`. The `intent_mapping` block tells the router how to fill it and which fields to return.
+3. The intent is `SANCTIONS_SCREENING_MATCH_GENERAL`. The config declares one endpoint, served by `/verdict`, and uses the intent's own parameter `name`. The `intent_mapping` block tells the router how to fill it and which fields to return.
 
 ## Data sources
 

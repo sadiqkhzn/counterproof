@@ -31,7 +31,7 @@ docs:
 
 endpoints:
   - path: /screen
-    external_path: /screen
+    external_path: /verdict
     method: GET
     description: >
       Check whether a person, company, ship or crypto wallet is on the US OFAC, UN, EU or UK
@@ -81,29 +81,29 @@ intent_mapping:
         path: name
       matched:
         path: matched
-      matches:
-        path: matches
-      match_score:
-        path: match_score
-        unit: fraction (0-1)
       label:
         path: label
         how: "CLEAR, REVIEW or BLOCK. Only BLOCK is a confirmed listing."
-      is_match:
-        path: is_match
+      summary:
+        path: summary
       confidence:
         path: confidence
         unit: fraction (0-1)
-      summary:
-        path: summary
+      match_score:
+        path: match_score
+        unit: fraction (0-1)
+      is_match:
+        path: is_match
+      matches:
+        path: matches
+      notice:
+        path: notice
       regimes:
         path: regimes
         how: "Result on each of the US, UN, EU and UK lists."
-      candidates:
-        path: candidates
-      lists:
-        path: lists
-        how: "Published date and SHA-256 of each list version used."
+      list_versions:
+        path: list_versions
+        how: "Published date of each list version used."
       screened_at:
         path: screened_at
 
@@ -121,18 +121,16 @@ output_schema:
   properties:
     name: { type: string, description: "The person, entity, vessel or wallet screened" }
     matched: { type: boolean, description: "true for a name match on any list (REVIEW or BLOCK), including near-matches" }
-    matches: { type: array, description: "Matching list entries: name, list, score, verdict, official notice" }
-    match_score: { type: number, minimum: 0, maximum: 1, description: "Best match score, 0 to 1" }
     label: { type: string, enum: [CLEAR, REVIEW, BLOCK] }
-    is_match: { type: boolean, description: "true only for BLOCK: a confirmed listing" }
-    confidence: { type: number, minimum: 0, maximum: 1 }
     summary: { type: string }
-    input: { type: object }
+    confidence: { type: number, minimum: 0, maximum: 1 }
+    match_score: { type: number, minimum: 0, maximum: 1, description: "Best match score, 0 to 1" }
+    is_match: { type: boolean, description: "true only for BLOCK: a confirmed listing" }
+    matches: { type: array, description: "Up to 3 matching list entries: name, list, score, verdict" }
+    notice: { type: string, description: "Official notice of the top match, or null" }
     regimes: { type: object, description: "US, UN, EU, UK: match, possible, clear or unavailable" }
-    candidates: { type: array }
-    near_misses: { type: array }
+    list_versions: { type: object, description: "Published date of each list version used" }
     screened_at: { type: string }
-    lists: { type: array, description: "Published date, fetch time and SHA-256 of each list version used" }
 
 semantics:
   signal_mapping:
