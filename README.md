@@ -12,7 +12,7 @@ Built for the Telegraph Hackathon Season II (Apps & Agents · Miners · Evaluato
 | 04 · Legal | Client-onboarding diligence pack: sanctions, ownership and a sealed record for the file |
 | 08 · Commodities | Cargo deal check: vessel by IMO, owner, and where sanctions regimes disagree |
 
-> Status: live on **testnet** (Telegraph test USDC on Ethereum Sepolia); no real money moves through this product. Try it at <https://counterproof-app.vercel.app>. Run instructions, evidence and known limitations are in [`docs/SUBMISSION.md`](docs/SUBMISSION.md).
+> Status: live on **testnet** (Telegraph test USDC on Ethereum Sepolia); no real money moves through this product. Try it at <https://counterproof-app.vercel.app>, or watch the [demo video](https://youtu.be/D4FTeCjQ6Us). Run instructions, evidence and known limitations are in [`docs/SUBMISSION.md`](docs/SUBMISSION.md).
 
 ## Repository layout
 

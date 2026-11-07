@@ -8,6 +8,7 @@
 | Missions | 01 Exchange, 04 Legal, 08 Commodities |
 | Live app | <https://counterproof-app.vercel.app> |
 | Live miner | <https://counterproof-screener.vercel.app> (Telegraph registration 4967, id 731002) |
+| Demo video | <https://youtu.be/D4FTeCjQ6Us> (about 4 minutes) |
 | Network | Testnet: Telegraph test USDC on Ethereum Sepolia (`eip155:11155111`). No real money moves |
 
 Results are information for a compliance decision, not legal clearance.
