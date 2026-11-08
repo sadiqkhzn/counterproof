@@ -37,6 +37,8 @@ test('builds the service on first refresh and records when', async () => {
   const service = holder.current as ScreeningService | null;
   assert.equal(service?.lists.length, 4);
   assert.equal(service?.loadedAt, NOW.toISOString());
+  assert.equal(typeof holder.lastTimings?.load_ms, 'number');
+  assert.equal(typeof holder.lastTimings?.build_ms, 'number');
 });
 
 test('keeps the previous service when a refresh returns fewer lists', async () => {

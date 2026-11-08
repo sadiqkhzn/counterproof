@@ -21,6 +21,8 @@ export type RequestRecord = {
   ms: number;
   // The first request an instance served: it may have waited for the lists to load.
   cold: boolean;
+  // For a cold request on Vercel: how long the instance spent loading the lists before it could answer.
+  boot?: { load_ms: number; build_ms: number } | null;
   // Query parameter names, or null for a POST body (not read twice).
   params: string[] | null;
   name_length: number | null;

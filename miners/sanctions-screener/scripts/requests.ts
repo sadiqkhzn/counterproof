@@ -24,7 +24,7 @@ records.sort((a, b) => a.at.localeCompare(b.at));
 
 for (const r of records) {
   const params = r.params === null ? 'POST body' : r.params.join(',') || '-';
-  console.log(`${r.at.slice(11, 19)}  ${r.method.padEnd(4)} ${r.path.padEnd(16)} ${r.status}  ${String(r.ms).padStart(5)} ms${r.cold ? ' cold' : '     '}  params=${params} name_len=${r.name_length ?? '-'}  ${r.user_agent ?? ''}`);
+  console.log(`${r.at.slice(11, 19)}  ${r.method.padEnd(4)} ${r.path.padEnd(16)} ${r.status}  ${String(r.ms).padStart(5)} ms${r.cold ? ' cold' : '     '}${r.boot ? ` (boot: lists ${r.boot.load_ms} ms, index ${r.boot.build_ms} ms)` : ''}  params=${params} name_len=${r.name_length ?? '-'}  ${r.user_agent ?? ''}`);
 }
 const counts = new Map<string, number>();
 for (const r of records) counts.set(`${r.path} ${r.status}`, (counts.get(`${r.path} ${r.status}`) ?? 0) + 1);

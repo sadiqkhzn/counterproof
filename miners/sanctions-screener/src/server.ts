@@ -64,7 +64,7 @@ const server = createServer((req, res) => {
   res.on('finish', () => {
     const entry = { at: new Date(started).toISOString(), method: req.method ?? '', path: path ?? '(unreadable path)', status: res.statusCode, ms: Date.now() - started };
     console.log(JSON.stringify(entry));
-    if (requestLog && path !== '/cron/refresh') requestLog.record({ ...entry, cold, ...describeRequest(req) });
+    if (requestLog && path !== '/cron/refresh') requestLog.record({ ...entry, cold, ...(cold && { boot: holder.lastTimings }), ...describeRequest(req) });
   });
   const work = req.method === 'GET' && path === '/cron/refresh' ? runCron(req, res) : (keepCurrent(), handle(req, res));
   work.catch((error: unknown) => {
@@ -77,6 +77,7 @@ const server = createServer((req, res) => {
 if (ON_VERCEL) {
   // Load before listening, so a cold start answers its first request with the lists in place.
   await refresh().catch((error: unknown) => console.error('Initial list load failed', error));
+  console.log(JSON.stringify({ boot: holder.lastTimings }));
   server.listen(PORT);
 } else {
   server.listen(PORT, () => {
