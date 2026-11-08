@@ -149,6 +149,7 @@ All transactions are on Ethereum Sepolia.
 | 7 Nov 2026 | Demo video: the ownership case, the Telegraph purchase, the tamper check and the live miner | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568687997166166026), [X](https://x.com/sadiqkhzn/status/2119129643517432188), [YouTube](https://youtu.be/D4FTeCjQ6Us) |
 | 7 Nov 2026 | `counterproof-mcp` and `counterproof-sdk` on npm, so any agent can use it with one line | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568715684362457252), [npm](https://www.npmjs.com/package/counterproof-mcp) |
 | 8 Nov 2026 | Findings from training a sanctions evaluator adapter, shared on the bounty | [GitHub](https://github.com/telegraphprotocol/bounties/issues/78#issuecomment-6714122192) |
+| 8 Nov 2026 | 112 more evaluation pairs in the pool, aimed at answers that never address the question but still score above 0.99 | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568998940391641131) |
 
 Contributions to Telegraph: 178 evaluation question pairs in the node's evaluation pool (the first 66 on [bounty #78](https://github.com/telegraphprotocol/bounties/issues/78)), a fix for two adapter-kit bugs ([telegraph-wasm-baseline#9](https://github.com/telegraphprotocol/telegraph-wasm-baseline/pull/9)) and a docs link fix ([bounties#172](https://github.com/telegraphprotocol/bounties/pull/172)).
 
