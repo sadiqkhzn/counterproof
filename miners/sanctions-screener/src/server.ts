@@ -3,6 +3,7 @@ import { BlobListFiles } from './blob.ts';
 import { cronAuthorized, listsChanged, ReloadSchedule } from './cron.ts';
 import { createHandler, requestPath, send } from './http.ts';
 import { ServiceHolder } from './refresh.ts';
+import { describeRequest, RequestLog } from './requestlog.ts';
 import { ListStore } from './sources.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -52,12 +53,18 @@ async function runCron(req: IncomingMessage, res: ServerResponse): Promise<void>
   send(res, ok ? 200 : 500, { ok, lists, failures });
 }
 
+// Kept in Blob on Vercel, where runtime logs outlast a scoring round only on paid plans.
+const requestLog = ON_VERCEL && files ? new RequestLog() : null;
+
 const server = createServer((req, res) => {
   const started = Date.now();
   const path = requestPath(req.url);
+  const cold = requestLog?.takeCold() ?? false;
   // Only the path is logged: screening queries are names of people and must not end up in logs.
   res.on('finish', () => {
-    console.log(JSON.stringify({ at: new Date(started).toISOString(), method: req.method, path: path ?? '(unreadable path)', status: res.statusCode, ms: Date.now() - started }));
+    const entry = { at: new Date(started).toISOString(), method: req.method ?? '', path: path ?? '(unreadable path)', status: res.statusCode, ms: Date.now() - started };
+    console.log(JSON.stringify(entry));
+    if (requestLog && path !== '/cron/refresh') requestLog.record({ ...entry, cold, ...describeRequest(req) });
   });
   const work = req.method === 'GET' && path === '/cron/refresh' ? runCron(req, res) : (keepCurrent(), handle(req, res));
   work.catch((error: unknown) => {

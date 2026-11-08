@@ -20,7 +20,10 @@ npm start            # listens on :8080 (PORT to change); downloads lists itself
 npm test             # unit and HTTP tests on small slices of the real list files
 npm run typecheck
 npm run check:yaml   # checks telegraph.yaml against the documented schema rules + live canonical intents
+npm run requests     # the deployed miner's saved requests for a UTC day (needs BLOB_READ_WRITE_TOKEN in .env)
 ```
+
+On Vercel each request is also saved to Blob (time, path, status, duration, whether the instance had just started, the parameter names and the name's length, never the name), so a Telegraph scoring round can be checked afterwards; Hobby runtime logs last about an hour.
 
 | Variable | Default | Meaning |
 |---|---|---|
