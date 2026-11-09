@@ -264,10 +264,9 @@ export class ListStore {
     return { meta, entries };
   }
 
-  async load(regime: Regime, now: Date = new Date()): Promise<LoadedRegime> {
-    const cached = await this.meta(regime);
-    const fresh = cached && now.getTime() - new Date(cached.fetchedAt).getTime() < this.maxAgeMs;
-    if (cached && fresh) {
+  async load(regime: Regime, now: Date = new Date(), saved?: SnapshotMeta | null): Promise<LoadedRegime> {
+    const cached = saved === undefined ? await this.meta(regime) : saved;
+    if (cached && this.isFresh(cached, now)) {
       return { status: { ...cached, stale: false }, entries: await this.cachedEntries(regime, cached) };
     }
     try {
@@ -280,16 +279,36 @@ export class ListStore {
     }
   }
 
+
+  private isFresh(meta: SnapshotMeta, now: Date): boolean {
+    return now.getTime() - new Date(meta.fetchedAt).getTime() < this.maxAgeMs;
+  }
+
+  // Saved copies load in parallel, which is what a cold start waits on. Lists that must be downloaded and parsed load
+  // one at a time: parsing a raw list peaks at hundreds of MB.
   async loadAll(now: Date = new Date()): Promise<{ loaded: LoadedRegime[]; failures: { regime: Regime; error: string }[] }> {
+    const results = new Map<Regime, LoadedRegime | Error>();
+    const settle = (regime: Regime, work: Promise<LoadedRegime>) =>
+      work.then((loaded) => void results.set(regime, loaded), (error: unknown) => void results.set(regime, error as Error));
+    const metas = await Promise.all(REGIMES.map((regime) => this.meta(regime).then((meta) => ({ regime, meta }), (error: unknown) => ({ regime, error: error as Error }))));
+    const toFetch: { regime: Regime; meta: SnapshotMeta | null }[] = [];
+    const saved: Promise<void>[] = [];
+    for (const m of metas) {
+      if ('error' in m) results.set(m.regime, m.error);
+      else if (m.meta && this.isFresh(m.meta, now)) saved.push(settle(m.regime, this.load(m.regime, now, m.meta)));
+      else toFetch.push({ regime: m.regime, meta: m.meta });
+    }
+    await Promise.all(saved);
+    for (const { regime, meta } of toFetch) await settle(regime, this.load(regime, now, meta));
+
     const loaded: LoadedRegime[] = [];
     const failures: { regime: Regime; error: string }[] = [];
     for (const regime of REGIMES) {
-      try {
-        loaded.push(await this.load(regime, now));
-      } catch (error) {
-        failures.push({ regime, error: (error as Error).message });
-      }
+      const result = results.get(regime)!;
+      if (result instanceof Error) failures.push({ regime, error: result.message });
+      else loaded.push(result);
     }
     return { loaded, failures };
   }
+
 }

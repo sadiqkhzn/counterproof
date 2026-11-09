@@ -193,3 +193,32 @@ test('lists can be kept in any file store, with the same layout', async () => {
   assert.deepEqual(again.entries, first.entries);
   assert.equal(calls.length, 1, 'the second store reads the saved copy');
 });
+
+test('saved copies of all four lists are read in parallel, and a list that fails does not stop the others', async () => {
+  const saved = new Map<string, Buffer>();
+  for (const regime of ['US', 'UN', 'EU', 'UK'] as const) {
+    const meta = { regime, fetchedAt: NOW.toISOString(), publishedAt: null, sha256: `sha-${regime}`, sourceUrls: [], entryCount: 1 };
+    saved.set(`${regime}/meta.json`, Buffer.from(JSON.stringify(meta)));
+    const entries = [{ key: `${regime}-1`, regime, names: [] }];
+    saved.set(`${regime}/entries.json.gz`, gzipSync(JSON.stringify({ sha256: meta.sha256, parser: PARSER_FINGERPRINT, entries })));
+  }
+  let inFlight = 0;
+  let peak = 0;
+  const memory: ListFiles = {
+    read: async (path) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      if (path === 'EU/entries.json.gz') throw new Error('store timeout');
+      return saved.get(path) ?? null;
+    },
+    write: async () => undefined,
+  };
+  const { fn, calls } = fakeFetch(() => new Response('', { status: 500 }));
+  const { loaded, failures } = await new ListStore({ files: memory, fetchFn: fn, retryDelayMs: 0, maxAgeMs: Number.POSITIVE_INFINITY, minEntries: TINY }).loadAll(NOW);
+  assert.deepEqual(loaded.map((l) => l.status.regime), ['US', 'UN', 'UK']);
+  assert.deepEqual(failures, [{ regime: 'EU', error: 'store timeout' }]);
+  assert.equal(peak, 4, 'the four lists are read at the same time');
+  assert.equal(calls.length, 0, 'nothing is downloaded');
+});
