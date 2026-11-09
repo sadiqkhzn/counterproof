@@ -5,7 +5,7 @@ import { loadOfac } from '../src/loaders/ofac.ts';
 import { loadUk } from '../src/loaders/uk.ts';
 import { leisInText } from '../src/loaders/common.ts';
 import { loadUn } from '../src/loaders/un.ts';
-import { fixture } from './helpers.ts';
+import { fixture, ofacNonSdnFiles } from './helpers.ts';
 
 const ofac = () => loadOfac({ sdn: fixture('ofac_sdn.csv', 'latin1'), alt: fixture('ofac_alt.csv', 'latin1'), comments: fixture('ofac_comments.csv', 'latin1') });
 
@@ -114,4 +114,15 @@ test('approximate birth years are kept as a range of two years either side', () 
   })].join('\n');
   const euSaddam = loadEu(eu).entries.find((e) => e.key === 'EU:13')!;
   assert.ok([1935, 1939].every((y) => euSaddam.birthYears.includes(y)));
+});
+
+test("OFAC's non-SDN entries keep their own keys and are marked as restrictions only", () => {
+  const entries = loadOfac(ofacNonSdnFiles(), { nonSdn: true });
+  const huawei = entries.find((e) => e.names[0]!.value === 'HUAWEI TECHNOLOGIES CO., LTD.')!;
+  assert.equal(huawei.key, `US-NS:${huawei.sourceId}`);
+  assert.equal(huawei.regime, 'US');
+  assert.equal(huawei.restrictedOnly, true);
+  assert.deepEqual(huawei.programmes, ['CMIC-EO13959']);
+  assert.ok(entries.every((e) => e.restrictedOnly === true));
+  assert.ok(ofac().every((e) => e.restrictedOnly === undefined), 'SDN entries are not marked');
 });

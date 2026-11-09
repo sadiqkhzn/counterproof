@@ -216,3 +216,12 @@ test('a close short word counts for less in a company name, but never hides a na
   assert.notEqual(screen(idx, { input: 'Al-Arbi Trading Company' }).label, 'CLEAR', 'a dropped letter stays flagged');
   assert.notEqual(screen(idx, { input: 'Yuri Alekseevich Volkov' }).label, 'CLEAR', 'a person with another spelling is still found');
 });
+
+test("a match on OFAC's non-SDN list is a REVIEW that names the programme, never a BLOCK", () => {
+  for (const input of ['Huawei Technologies', 'HUAWEI TECHNOLOGIES CO., LTD.', 'Hangzhou Hikvision Digital Technology']) {
+    const r = screen(index, { input, subjectType: 'entity' });
+    assert.equal(r.label, 'REVIEW', input);
+    assert.ok(r.candidates[0]!.reasons.some((x) => x.includes("OFAC's non-SDN list (CMIC-EO13959)")), input);
+  }
+  assert.equal(screen(index, { input: 'OAO Novatek' }).label, 'REVIEW');
+});

@@ -85,7 +85,7 @@ test('GET /verdict answers in a short form with the canonical fields first', asy
   assert.equal(body.near_misses, undefined);
   // Each list screened, with the version used: what a CLEAR was checked against.
   assert.equal(body.lists.length, 4);
-  assert.match(body.lists[0], /^US OFAC SDN \(published \d{4}-\d{2}-\d{2}\)$/);
+  assert.match(body.lists[0], /^US OFAC SDN and non-SDN Consolidated lists \(published \d{4}-\d{2}-\d{2}\)$/);
 });
 
 test('/verdict stays short when many names come close', async () => {

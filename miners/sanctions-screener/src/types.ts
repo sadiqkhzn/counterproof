@@ -23,6 +23,8 @@ export type ListEntry = {
   listedOn: string | null;
   identifiers: Identifier[];
   notice: string | null;
+  // On a list of restrictions short of a full asset freeze (OFAC's non-SDN lists): a match is REVIEW, never BLOCK.
+  restrictedOnly?: boolean;
 };
 
 export type ListSnapshot = {

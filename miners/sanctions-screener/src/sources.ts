@@ -18,7 +18,8 @@ setDefaultAutoSelectFamilyAttemptTimeout(CONNECT_ATTEMPT_TIMEOUT_MS);
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
-type SourceFile = { name: string; url: string; encoding: 'latin1' | 'utf8' };
+// optional: a saved copy may predate the file. It is then downloaded fresh, and parsed as empty if that fails.
+type SourceFile = { name: string; url: string; encoding: 'latin1' | 'utf8'; optional?: true };
 
 export const SOURCES: Record<Regime, SourceFile[]> = {
   // OFAC's Sanctions List Service, where www.treasury.gov/ofac/downloads/* redirects; skipping that hop avoids
@@ -27,6 +28,9 @@ export const SOURCES: Record<Regime, SourceFile[]> = {
     { name: 'sdn.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/sdn.csv', encoding: 'latin1' },
     { name: 'alt.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/alt.csv', encoding: 'latin1' },
     { name: 'sdn_comments.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/sdn_comments.csv', encoding: 'latin1' },
+    { name: 'cons_prim.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/cons_prim.csv', encoding: 'latin1', optional: true },
+    { name: 'cons_alt.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/cons_alt.csv', encoding: 'latin1', optional: true },
+    { name: 'cons_comments.csv', url: 'https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/cons_comments.csv', encoding: 'latin1', optional: true },
   ],
   UN: [{ name: 'consolidated.xml', url: 'https://scsanctions.un.org/resources/xml/en/consolidated.xml', encoding: 'utf8' }],
   EU: [{ name: 'fsf.csv', url: 'https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw', encoding: 'utf8' }],
@@ -76,7 +80,13 @@ type EntrySnapshot = { sha256: string; parser: string; entries: ListEntry[] };
 function parseRegime(regime: Regime, texts: Record<string, string>): { entries: ListEntry[]; publishedAt: string | null } {
   switch (regime) {
     case 'US':
-      return { entries: loadOfac({ sdn: texts['sdn.csv']!, alt: texts['alt.csv']!, comments: texts['sdn_comments.csv']! }), publishedAt: null };
+      return {
+        entries: [
+          ...loadOfac({ sdn: texts['sdn.csv']!, alt: texts['alt.csv']!, comments: texts['sdn_comments.csv']! }),
+          ...loadOfac({ sdn: texts['cons_prim.csv'] ?? '', alt: texts['cons_alt.csv'] ?? '', comments: texts['cons_comments.csv'] ?? '' }, { nonSdn: true }),
+        ],
+        publishedAt: null,
+      };
     case 'UN':
       return loadUn(texts['consolidated.xml']!);
     case 'EU':
@@ -187,15 +197,22 @@ export class ListStore {
     }
   }
 
-  // meta.json is written after the raw files, so a copy with a meta.json has all its raw files.
-  private async readTexts(regime: Regime): Promise<Record<string, string>> {
+  // meta.json is written after the raw files, so a copy with a meta.json has all its required raw files. An optional
+  // file added since the copy was saved reads as empty, and the copy is reported incomplete.
+  private async readTexts(regime: Regime): Promise<{ texts: Record<string, string>; complete: boolean }> {
     const texts: Record<string, string> = {};
+    let complete = true;
     for (const file of SOURCES[regime]) {
       const bytes = await this.files.read(`${regime}/${file.name}`);
+      if (!bytes && file.optional) {
+        texts[file.name] = '';
+        complete = false;
+        continue;
+      }
       if (!bytes) throw new SourceError(`${regime}: the saved ${file.name} is missing`);
       texts[file.name] = bytes.toString(file.encoding);
     }
-    return texts;
+    return { texts, complete };
   }
 
   private async readSnapshot(regime: Regime, sha256: string): Promise<ListEntry[] | null> {
@@ -219,12 +236,14 @@ export class ListStore {
     }
   }
 
-  private async cachedEntries(regime: Regime, meta: SnapshotMeta): Promise<ListEntry[]> {
+  private async cachedEntries(regime: Regime, meta: SnapshotMeta): Promise<{ entries: ListEntry[]; complete: boolean }> {
     const saved = await this.readSnapshot(regime, meta.sha256);
-    if (saved) return saved;
-    const { entries } = parseRegime(regime, await this.readTexts(regime));
-    await this.writeSnapshot(regime, meta.sha256, entries);
-    return entries;
+    if (saved) return { entries: saved, complete: true };
+    const { texts, complete } = await this.readTexts(regime);
+    const { entries } = parseRegime(regime, texts);
+    // A snapshot of an incomplete copy would later pass for a complete one.
+    if (complete) await this.writeSnapshot(regime, meta.sha256, entries);
+    return { entries, complete };
   }
 
   private async fetchFresh(regime: Regime, now: Date, previousCount: number | null): Promise<{ meta: SnapshotMeta; entries: ListEntry[] }> {
@@ -233,11 +252,20 @@ export class ListStore {
     const raw: Record<string, Buffer> = {};
     let lastModified: string | null = null;
     for (const file of SOURCES[regime]) {
-      const { bytes, lastModified: lm } = await download(file, this.fetchFn, this.retryDelayMs);
-      hash.update(bytes);
-      raw[file.name] = bytes;
-      texts[file.name] = bytes.toString(file.encoding);
-      lastModified ??= lm;
+      let got: Awaited<ReturnType<typeof download>>;
+      try {
+        got = await download(file, this.fetchFn, this.retryDelayMs);
+      } catch (error) {
+        // An optional file that cannot be downloaded must not cost the whole list: it is parsed as empty.
+        if (!file.optional) throw error;
+        console.error(`${regime}: could not download ${file.name}, continuing without it:`, (error as Error).message);
+        texts[file.name] = '';
+        continue;
+      }
+      hash.update(got.bytes);
+      raw[file.name] = got.bytes;
+      texts[file.name] = got.bytes.toString(file.encoding);
+      lastModified ??= got.lastModified;
     }
     const { entries, publishedAt } = parseRegime(regime, texts);
     if (entries.length === 0) throw new SourceError(`${regime}: downloaded list parsed to zero entries`);
@@ -258,16 +286,20 @@ export class ListStore {
       sourceUrls: SOURCES[regime].map((f) => f.url),
       entryCount: entries.length,
     };
-    for (const file of SOURCES[regime]) await this.files.write(`${regime}/${file.name}`, raw[file.name]!);
+    for (const file of SOURCES[regime]) if (raw[file.name]) await this.files.write(`${regime}/${file.name}`, raw[file.name]!);
     await this.files.write(`${regime}/meta.json`, JSON.stringify(meta, null, 2));
-    await this.writeSnapshot(regime, meta.sha256, entries);
+    // Without an optional file the copy is incomplete: no snapshot, so the next start downloads again.
+    if (SOURCES[regime].every((f) => raw[f.name])) await this.writeSnapshot(regime, meta.sha256, entries);
     return { meta, entries };
   }
 
   async load(regime: Regime, now: Date = new Date(), saved?: SnapshotMeta | null): Promise<LoadedRegime> {
     const cached = saved === undefined ? await this.meta(regime) : saved;
+    let partial: ListEntry[] | null = null;
     if (cached && this.isFresh(cached, now)) {
-      return { status: { ...cached, stale: false }, entries: await this.cachedEntries(regime, cached) };
+      const { entries, complete } = await this.cachedEntries(regime, cached);
+      if (complete) return { status: { ...cached, stale: false }, entries };
+      partial = entries;
     }
     try {
       const { meta, entries } = await this.fetchFresh(regime, now, cached?.entryCount ?? null);
@@ -275,7 +307,7 @@ export class ListStore {
     } catch (error) {
       if (!cached) throw error;
       console.error(`Using last good ${regime} list; refresh failed:`, (error as Error).message);
-      return { status: { ...cached, stale: true }, entries: await this.cachedEntries(regime, cached) };
+      return { status: { ...cached, stale: partial === null }, entries: partial ?? (await this.cachedEntries(regime, cached)).entries };
     }
   }
 

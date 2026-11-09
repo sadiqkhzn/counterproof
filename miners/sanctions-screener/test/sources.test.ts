@@ -222,3 +222,37 @@ test('saved copies of all four lists are read in parallel, and a list that fails
   assert.equal(peak, 4, 'the four lists are read at the same time');
   assert.equal(calls.length, 0, 'nothing is downloaded');
 });
+
+// US downloads by file name: the SDN fixtures, and the non-SDN ones unless `nonSdn` answers 404.
+function usFetch(nonSdn: boolean) {
+  const files: Record<string, string> = {
+    'sdn.csv': fixture('ofac_sdn.csv', 'latin1'), 'alt.csv': fixture('ofac_alt.csv', 'latin1'), 'sdn_comments.csv': fixture('ofac_comments.csv', 'latin1'),
+    ...(nonSdn && { 'cons_prim.csv': fixture('ofac_cons_prim.csv', 'latin1'), 'cons_alt.csv': fixture('ofac_cons_alt.csv', 'latin1'), 'cons_comments.csv': ' ' }),
+  };
+  const calls: string[] = [];
+  const fn = async (url: string) => {
+    const name = url.split('/').pop()!;
+    calls.push(name);
+    return name in files ? new Response(Buffer.from(files[name]!, 'latin1'), { status: 200 }) : new Response('not found', { status: 404 });
+  };
+  return { fn, calls };
+}
+
+test("a saved US copy from before the non-SDN files is completed by a fresh download", () =>
+  withStore(async (dir) => {
+    // A copy saved without the non-SDN files, as every copy is before this change.
+    await new ListStore({ dataDir: dir, fetchFn: usFetch(false).fn, retryDelayMs: 0, minEntries: TINY }).load('US', NOW);
+    const later = new Date(NOW.getTime() + 60_000);
+    const { fn, calls } = usFetch(true);
+    const loaded = await new ListStore({ dataDir: dir, fetchFn: fn, retryDelayMs: 0, minEntries: TINY }).load('US', later);
+    assert.ok(calls.includes('cons_prim.csv'), 'the incomplete copy is downloaded again');
+    assert.ok(loaded.entries.some((e) => e.restrictedOnly), 'the non-SDN entries are loaded');
+    assert.equal(loaded.status.stale, false);
+  }));
+
+test('a non-SDN file that cannot be downloaded does not cost the SDN list', () =>
+  withStore(async (dir) => {
+    const loaded = await new ListStore({ dataDir: dir, fetchFn: usFetch(false).fn, retryDelayMs: 0, minEntries: TINY }).load('US', NOW);
+    assert.ok(loaded.entries.length > 0);
+    assert.ok(loaded.entries.every((e) => !e.restrictedOnly));
+  }));

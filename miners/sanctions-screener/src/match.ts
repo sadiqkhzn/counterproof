@@ -163,7 +163,9 @@ function scoreName(match: IndexedName, nameScore: number, query: Query): Candida
 
   score = Math.max(0, Math.min(1, score));
   const nonPerson = entry.subjectType !== 'individual';
+  if (entry.restrictedOnly) reasons.push(`on OFAC's non-SDN list (${entry.programmes.join(', ') || 'restrictions'}): restrictions apply, not a full asset freeze`);
   const canBlock =
+    !entry.restrictedOnly &&
     match.strength !== 'weak' && score >= THRESHOLDS.block && nameScore >= THRESHOLDS.block && (corroborated || nonPerson);
   if (score >= THRESHOLDS.block && !canBlock && entry.subjectType === 'individual') {
     reasons.push('strong name match but no date of birth or nationality to confirm: review, do not block');
@@ -189,8 +191,8 @@ function screenIdentifier(index: ScreeningIndex, type: IdentifierType, value: st
     matched_on: type,
     score: 1,
     name_score: null,
-    verdict: 'BLOCK' as const,
-    reasons: [`${label} ${value} appears verbatim on the ${entry.regime} list`],
+    verdict: entry.restrictedOnly ? ('REVIEW' as const) : ('BLOCK' as const),
+    reasons: [`${label} ${value} appears verbatim on the ${entry.regime} list${entry.restrictedOnly ? " (OFAC's non-SDN list: restrictions, not a full asset freeze)" : ''}`],
   }));
   return [...direct, ...sameSubjectElsewhere(index, entries, label)];
 }

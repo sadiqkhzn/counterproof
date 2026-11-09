@@ -36,7 +36,9 @@ function applyRemarks(builder: EntryBuilder, remarks: string): void {
   for (const m of remarks.matchAll(/National ID No\. ([A-Za-z0-9]+)/g)) builder.addIdentifier(identifier('NATIONAL_ID', m[1]!));
 }
 
-export function loadOfac(files: OfacFiles): ListEntry[] {
+// OFAC's consolidated non-SDN files (sectoral sanctions, the Chinese military companies list and others) use the same
+// layout as the SDN files. Their entries are restrictions, not asset freezes, and keep their own keys.
+export function loadOfac(files: OfacFiles, { nonSdn = false }: { nonSdn?: boolean } = {}): ListEntry[] {
   const overflow = new Map<string, string>();
   for (const row of parse(files.comments, CSV_OPTIONS) as string[][]) {
     // The overflow file continues the remarks exactly where sdn.csv cut them off, often mid-word or mid-address,
@@ -49,7 +51,7 @@ export function loadOfac(files: OfacFiles): ListEntry[] {
     const id = clean(row[0]);
     const name = clean(row[1]);
     if (!id || !name) continue;
-    const builder = new EntryBuilder({ key: `US:${id}`, regime: 'US', sourceId: id, subjectType: subjectType(row[2] ?? '') });
+    const builder = new EntryBuilder({ key: `${nonSdn ? 'US-NS' : 'US'}:${id}`, regime: 'US', sourceId: id, subjectType: subjectType(row[2] ?? '') });
     builder.addName(name, 'primary');
     for (const programme of clean(row[3]).split(/\]\s*\[/)) builder.addProgramme(programme.replace(/[[\]]/g, ''));
     if (!blank(row[9])) builder.addNationality(row[9]!);
@@ -64,5 +66,5 @@ export function loadOfac(files: OfacFiles): ListEntry[] {
     if (builder && name) builder.addName(name, 'strong');
   }
 
-  return [...builders.values()].map((b) => b.build());
+  return [...builders.values()].map((b) => (nonSdn ? { ...b.build(), restrictedOnly: true } : b.build()));
 }

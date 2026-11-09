@@ -48,7 +48,7 @@ export type VerdictResponse = {
 
 const VERDICT_MATCHES = 3;
 const LIST_NAMES: Record<Regime, string> = {
-  US: 'US OFAC SDN',
+  US: 'US OFAC SDN and non-SDN Consolidated lists',
   UN: 'UN Security Council Consolidated List',
   EU: 'EU Consolidated Financial Sanctions List',
   UK: 'UK Sanctions List',
