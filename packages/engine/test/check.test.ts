@@ -143,13 +143,13 @@ test('with a wallet, a second opinion is bought from Telegraph and sealed with i
   const telegraph = {
     askIntent: async (intent: string, params: Record<string, unknown>) => {
       asked.push(JSON.stringify({ intent, params }));
-      return { minerId: '4433', minerName: 'livecert', intent: 'SANCTIONS_SCREENING_MATCH', endpoint: '/screen', reasoning: null, result: { matches: [] }, costUsd: 0.01, durationMs: 300, signalHash: '0xsig', receipt: null };
+      return { minerId: '4433', minerName: 'second-miner', intent: 'SANCTIONS_SCREENING_MATCH', endpoint: '/screen', reasoning: null, result: { matches: [] }, costUsd: 0.01, durationMs: 300, signalHash: '0xsig', receipt: null };
     },
   };
   const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'Ivan Petrov', type: 'individual', dob: '1974', nationality: 'Cyprus' }, NOW);
   assert.equal(asked[0], JSON.stringify({ intent: 'SANCTIONS_SCREENING_MATCH_GENERAL', params: { name: 'Ivan Petrov' } }), 'asked by its intent, which takes only the name');
-  assert.deepEqual(outcome.pack.purchases.map((p) => [p.purpose, p.miner_name, p.signal_hash]), [['independent second opinion', 'livecert', '0xsig']]);
-  assert.match(outcome.coverage.at(-1)!.note, /bought from Telegraph miner livecert for \$0\.01/);
+  assert.deepEqual(outcome.pack.purchases.map((p) => [p.purpose, p.miner_name, p.signal_hash]), [['independent second opinion', 'second-miner', '0xsig']]);
+  assert.match(outcome.coverage.at(-1)!.note, /bought from Telegraph miner second-miner for \$0\.01/);
 });
 
 test('a refused purchase (budget, no funds) is recorded and the check still completes', async () => {

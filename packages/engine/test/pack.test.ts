@@ -17,7 +17,7 @@ const screening: ScreenResult = {
 };
 const ownership: OwnershipFinding = { label: 'REVIEW', summary: 'Ultimately consolidated by Sberbank, which is on a sanctions list.', nodes: [], chainEnd: { kind: 'exception', reason: 'NON_PUBLIC' } };
 const purchase: Purchase & { purpose: string } = {
-  purpose: 'second-opinion screening', minerId: SIGNAL.payload.subnet_id, minerName: 'txlens', intent: 'STORM_ALERT', endpoint: null, reasoning: null,
+  purpose: 'second-opinion screening', minerId: SIGNAL.payload.subnet_id, minerName: 'second-miner', intent: 'STORM_ALERT', endpoint: null, reasoning: null,
   result: SIGNAL.payload.response, costUsd: 0.01, durationMs: 10, signalHash: SIGNAL.signal_hash, receipt: null,
 };
 
