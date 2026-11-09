@@ -7,11 +7,19 @@ const req = (method: string, url: string, userAgent?: string) => ({ method, url,
 
 test('a record keeps parameter names and the name length, never the name', () => {
   const described = describeRequest(req('GET', '/verdict?name=Ivan%20Petrov&dob=1974', 'telegraph-node/1'));
-  assert.deepEqual(described, { params: ['dob', 'name'], name_length: 11, user_agent: 'telegraph-node/1' });
+  assert.deepEqual(described, { params: ['dob', 'name'], name_length: 11, user_agent: 'telegraph-node/1', origin: null });
   assert.ok(!JSON.stringify(described).includes('Petrov'));
-  assert.deepEqual(describeRequest(req('GET', '/screen?q=Sberbank')), { params: ['q'], name_length: 8, user_agent: null });
-  assert.deepEqual(describeRequest(req('GET', '/verdict')), { params: [], name_length: null, user_agent: null });
-  assert.deepEqual(describeRequest(req('POST', '/verdict')), { params: null, name_length: null, user_agent: null });
+  assert.deepEqual(describeRequest(req('GET', '/screen?q=Sberbank')), { params: ['q'], name_length: 8, user_agent: null, origin: null });
+  assert.deepEqual(describeRequest(req('GET', '/verdict')), { params: [], name_length: null, user_agent: null, origin: null });
+  assert.deepEqual(describeRequest(req('POST', '/verdict')), { params: null, name_length: null, user_agent: null, origin: null });
+});
+
+test("a record keeps the caller's country and edge location from Vercel's headers, never its IP", () => {
+  const headers = { 'x-vercel-ip-country': 'AU', 'x-vercel-id': 'syd1::iad1::abc12-1700000000000-0123456789ab', 'x-forwarded-for': '13.237.89.59' };
+  const described = describeRequest({ method: 'GET', url: '/verdict?name=x', headers } as unknown as IncomingMessage);
+  assert.equal(described.origin, 'AU syd1');
+  assert.ok(!JSON.stringify(described).includes('13.237'));
+  assert.equal(describeRequest({ method: 'GET', url: '/verdict', headers: { 'x-vercel-id': 'fra1::abc' } } as unknown as IncomingMessage).origin, 'fra1');
 });
 
 const record = (at: string): RequestRecord => ({ at, method: 'GET', path: '/verdict', status: 200, ms: 5, cold: false, params: ['name'], name_length: 4, user_agent: null });

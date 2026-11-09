@@ -31,19 +31,33 @@ export type RequestRecord = {
   params: string[] | null;
   name_length: number | null;
   user_agent: string | null;
+  // Where the caller is, from Vercel's headers: its country and the edge location it reached ("AU syd1"), never its IP.
+  origin?: string | null;
 };
 
-export function describeRequest(req: IncomingMessage): Pick<RequestRecord, 'params' | 'name_length' | 'user_agent'> {
+const header = (req: IncomingMessage, name: string): string | undefined => {
+  const value = req.headers[name];
+  return (Array.isArray(value) ? value[0] : value)?.slice(0, 40);
+};
+
+// x-vercel-id starts with the edge location the request entered, e.g. "syd1::iad1::...".
+function origin(req: IncomingMessage): string | null {
+  const parts = [header(req, 'x-vercel-ip-country'), header(req, 'x-vercel-id')?.split('::')[0]].filter(Boolean);
+  return parts.length ? parts.join(' ') : null;
+}
+
+export function describeRequest(req: IncomingMessage): Pick<RequestRecord, 'params' | 'name_length' | 'user_agent' | 'origin'> {
   const userAgent = req.headers['user-agent']?.slice(0, 200) ?? null;
-  if (req.method !== 'GET') return { params: null, name_length: null, user_agent: userAgent };
+  const from = origin(req);
+  if (req.method !== 'GET') return { params: null, name_length: null, user_agent: userAgent, origin: from };
   let query: URLSearchParams;
   try {
     query = new URL(req.url ?? '/', 'http://localhost').searchParams;
   } catch {
-    return { params: null, name_length: null, user_agent: userAgent };
+    return { params: null, name_length: null, user_agent: userAgent, origin: from };
   }
   const name = query.get('name') ?? query.get('q');
-  return { params: [...new Set(query.keys())].sort(), name_length: name === null ? null : name.length, user_agent: userAgent };
+  return { params: [...new Set(query.keys())].sort(), name_length: name === null ? null : name.length, user_agent: userAgent, origin: from };
 }
 
 export class RequestLog {
