@@ -53,7 +53,9 @@ async function runCron(req: IncomingMessage, res: ServerResponse): Promise<void>
   send(res, ok ? 200 : 500, { ok, lists, failures });
 }
 
-// Kept in Blob on Vercel, where runtime logs outlast a scoring round only on paid plans.
+// Kept in Blob on Vercel, where runtime logs outlast a scoring round only on paid plans. The daily cron and the
+// keep-warm ping to /healthz (every few minutes, so a scoring request finds a running instance) are not recorded.
+const UNLOGGED = new Set(['/cron/refresh', '/healthz']);
 const requestLog = ON_VERCEL && files ? new RequestLog() : null;
 
 const server = createServer((req, res) => {
@@ -64,7 +66,7 @@ const server = createServer((req, res) => {
   res.on('finish', () => {
     const entry = { at: new Date(started).toISOString(), method: req.method ?? '', path: path ?? '(unreadable path)', status: res.statusCode, ms: Date.now() - started };
     console.log(JSON.stringify(entry));
-    if (requestLog && path !== '/cron/refresh') requestLog.record({ ...entry, cold, ...(cold && { boot: holder.lastTimings }), error_code: errorCode(res), ...describeRequest(req) });
+    if (requestLog && !UNLOGGED.has(path ?? '')) requestLog.record({ ...entry, cold, ...(cold && { boot: holder.lastTimings }), error_code: errorCode(res), ...describeRequest(req) });
   });
   const work = req.method === 'GET' && path === '/cron/refresh' ? runCron(req, res) : (keepCurrent(), handle(req, res));
   work.catch((error: unknown) => {
