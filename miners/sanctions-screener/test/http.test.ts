@@ -94,14 +94,27 @@ test('/verdict stays short when many names come close', async () => {
   }
 });
 
-test('/verdict reports a clear result and bad input the same way as /screen', async () => {
+test('/verdict reports a clear result and a missing name the same way as /screen', async () => {
   current = new ScreeningService(entries, REGIMES.map(status));
   const clear = (await getJson('/verdict?name=Zyxwvut%20Qponmlk')).body;
   assert.deepEqual([clear.matched, clear.label, clear.match_score, clear.matches, clear.notice], [false, 'CLEAR', 0, [], null]);
   assert.equal((await getJson('/verdict')).body.error.code, 'MISSING_INPUT');
-  assert.equal((await getJson('/verdict?q=x&type=company')).status, 400);
+  assert.equal((await getJson('/screen?q=x&type=company')).status, 400, '/screen stays strict');
   const post = await getJson('/verdict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Katanga Germain', dob: '1978-04-28' }) });
   assert.equal(post.body.label, 'BLOCK');
+});
+
+test('/verdict screens the name when an optional field cannot be read, and says so', async () => {
+  current = new ScreeningService(entries, REGIMES.map(status));
+  const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=sometime&nationality=Atlantis&type=company`);
+  assert.equal(code, 200);
+  assert.notEqual(body.label, 'CLEAR');
+  assert.match(body.summary, /The subject type, nationality and date of birth given could not be read, so they were not used\.$/);
+  const prose = (await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=${encodeURIComponent('28 April 1978')}&nationality=Congolese`)).body;
+  assert.equal(prose.label, 'BLOCK', 'a written-out birth date still confirms the person');
+  assert.match(prose.summary, /The nationality given could not be read, so it was not used\.$/);
+  const clean = (await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`)).body;
+  assert.doesNotMatch(clean.summary, /could not be read/);
 });
 
 test('POST /screen accepts a JSON body', async () => {

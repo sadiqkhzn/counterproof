@@ -15,7 +15,16 @@ export function requestPath(rawUrl: string | undefined): string | null {
   }
 }
 
+// The error code of each failed response, for the request log; the message can quote the caller's input, the code cannot.
+const errorCodes = new WeakMap<ServerResponse, string>();
+
+export function errorCode(res: ServerResponse): string | null {
+  return errorCodes.get(res) ?? null;
+}
+
 export function send(res: ServerResponse, status: number, body: unknown): void {
+  const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+  if (typeof code === 'string') errorCodes.set(res, code);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify(body));
 }

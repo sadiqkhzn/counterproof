@@ -23,6 +23,8 @@ export type RequestRecord = {
   cold: boolean;
   // For a cold request on Vercel: how long the instance spent loading the lists before it could answer.
   boot?: { load_ms: number; build_ms: number } | null;
+  // The error code of a failed request (INVALID_DOB, LISTS_LOADING ...), never its message.
+  error_code?: string | null;
   // Query parameter names, or null for a POST body (not read twice).
   params: string[] | null;
   name_length: number | null;

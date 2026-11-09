@@ -107,6 +107,36 @@ for (let a = 65; a <= 90; a++) {
 }
 for (const [alias, code] of Object.entries(ALIASES)) BY_NAME.set(alias, code);
 
+// A request written in prose gives nationality as an adjective ("an Iranian national"), which the network's router
+// passes on as "Iranian". Ambiguous ones ("Congolese", "Korean", "Dominican") are left out.
+const DEMONYMS: Record<string, string> = {
+  afghan: 'AF', albanian: 'AL', algerian: 'DZ', american: 'US', angolan: 'AO', argentine: 'AR', argentinian: 'AR',
+  armenian: 'AM', australian: 'AU', austrian: 'AT', azerbaijani: 'AZ', bahraini: 'BH', bangladeshi: 'BD',
+  belarusian: 'BY', belarussian: 'BY', byelorussian: 'BY', belgian: 'BE', bosnian: 'BA', brazilian: 'BR', british: 'GB',
+  bulgarian: 'BG', burmese: 'MM', burundian: 'BI', cambodian: 'KH', cameroonian: 'CM', canadian: 'CA',
+  'central african': 'CF', chadian: 'TD', chilean: 'CL', chinese: 'CN', colombian: 'CO', croatian: 'HR', cuban: 'CU',
+  cypriot: 'CY', czech: 'CZ', danish: 'DK', dutch: 'NL', ecuadorian: 'EC', egyptian: 'EG', emirati: 'AE', uae: 'AE',
+  eritrean: 'ER', estonian: 'EE', ethiopian: 'ET', filipino: 'PH', finnish: 'FI', french: 'FR', georgian: 'GE',
+  german: 'DE', ghanaian: 'GH', greek: 'GR', guatemalan: 'GT', guinean: 'GN', haitian: 'HT', honduran: 'HN',
+  hungarian: 'HU', indian: 'IN', indonesian: 'ID', iranian: 'IR', iraqi: 'IQ', irish: 'IE', israeli: 'IL',
+  italian: 'IT', ivorian: 'CI', jamaican: 'JM', japanese: 'JP', jordanian: 'JO', kazakh: 'KZ', kazakhstani: 'KZ',
+  kenyan: 'KE', 'north korean': 'KP', 'south korean': 'KR', kuwaiti: 'KW', kyrgyz: 'KG', lao: 'LA', laotian: 'LA',
+  latvian: 'LV', lebanese: 'LB', liberian: 'LR', libyan: 'LY', lithuanian: 'LT', macedonian: 'MK', malaysian: 'MY',
+  maldivian: 'MV', malian: 'ML', mexican: 'MX', moldovan: 'MD', mongolian: 'MN', montenegrin: 'ME', moroccan: 'MA',
+  mozambican: 'MZ', nepalese: 'NP', nepali: 'NP', 'new zealander': 'NZ', nicaraguan: 'NI', nigerian: 'NG',
+  nigerien: 'NE', norwegian: 'NO', omani: 'OM', pakistani: 'PK', panamanian: 'PA', peruvian: 'PE', polish: 'PL',
+  portuguese: 'PT', qatari: 'QA', romanian: 'RO', russian: 'RU', rwandan: 'RW', salvadoran: 'SV', saudi: 'SA',
+  'saudi arabian': 'SA', senegalese: 'SN', serbian: 'RS', 'sierra leonean': 'SL', singaporean: 'SG', slovak: 'SK',
+  slovenian: 'SI', somali: 'SO', 'south african': 'ZA', 'south sudanese': 'SS', spanish: 'ES', 'sri lankan': 'LK',
+  sudanese: 'SD', swedish: 'SE', swiss: 'CH', syrian: 'SY', taiwanese: 'TW', tajik: 'TJ', tanzanian: 'TZ',
+  thai: 'TH', tunisian: 'TN', turkish: 'TR', turkmen: 'TM', ugandan: 'UG', ukrainian: 'UA', uruguayan: 'UY',
+  uzbek: 'UZ', venezuelan: 'VE', vietnamese: 'VN', yemeni: 'YE', zambian: 'ZM', zimbabwean: 'ZW',
+};
+for (const [demonym, code] of Object.entries(DEMONYMS)) BY_NAME.set(demonym, code);
+
+// Words around the country in a request's own phrasing: "Iranian national", "citizen of Iraq".
+const CALLER_NOISE = /^(?:a|an|the|citizen of|national of|nationality|passport) | (?:national|citizen|citizenship|nationality|passport holder)$/;
+
 // OFAC remarks sometimes carry qualifiers around the country ("Nationality of Registration Russia", "possibly Palestinian").
 const NOISE = /^(?:of registration|possibly|probably|alt|the) |(?: false| true)$/;
 
@@ -121,9 +151,12 @@ export function countryFromIso(raw: string): string | null {
   return /^[A-Z]{2}$/.test(code) && isCountryCode(code) ? code : null;
 }
 
-// Caller input: a country name ("Iraq", "UK"), or failing that a two-letter ISO code ("IQ").
+// Caller input: a country name or adjective ("Iraq", "Iranian national", "UK"), or failing that a two-letter ISO code
+// ("IQ").
 export function resolveCountry(raw: string): string | null {
-  return countryFromName(raw) ?? (raw.trim().length === 2 ? countryFromIso(raw) : null);
+  let k = key(raw);
+  while (CALLER_NOISE.test(k)) k = k.replace(CALLER_NOISE, '').trim();
+  return countryFromName(raw) ?? countryFromName(k) ?? (raw.trim().length === 2 ? countryFromIso(raw) : null);
 }
 
 export function countryName(code: string): string {

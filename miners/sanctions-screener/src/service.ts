@@ -1,6 +1,6 @@
 import { ScreeningIndex } from './index.ts';
 import { screen, type ScreeningResult } from './match.ts';
-import { parseScreenRequest } from './request.ts';
+import { readScreenRequest, type OptionalField } from './request.ts';
 import type { RegimeStatus } from './sources.ts';
 import { REGIMES, type ListEntry, type Regime } from './types.ts';
 
@@ -46,6 +46,16 @@ export type VerdictResponse = {
 
 const VERDICT_MATCHES = 3;
 
+const FIELD_NAMES: Record<OptionalField, string> = { dob: 'date of birth', nationality: 'nationality', type: 'subject type' };
+
+// Says which optional details were left out, so a result screened on the name alone is not read as using them.
+function ignoredNote(ignored: OptionalField[]): string {
+  if (ignored.length === 0) return '';
+  const names = ignored.map((f) => FIELD_NAMES[f]);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return ` The ${list} given could not be read, so ${names.length === 1 ? 'it was' : 'they were'} not used.`;
+}
+
 export class IncompleteListsError extends Error {
   readonly missing: Regime[];
   constructor(missing: Regime[]) {
@@ -80,15 +90,18 @@ export class ScreeningService {
     return REGIMES.filter((regime) => !this.lists.some((l) => l.regime === regime));
   }
 
-  screen(raw: Record<string, unknown>, now: Date = new Date()): ScreenResponse {
-    const result = screen(this.index, parseScreenRequest(raw, now));
+  // lenient: an unreadable optional field is left out (and said so in the summary) instead of failing the request.
+  screen(raw: Record<string, unknown>, now: Date = new Date(), { lenient = false } = {}): ScreenResponse {
+    const { query, ignored } = readScreenRequest(raw, now, { lenient });
+    const result = screen(this.index, query);
     const missing = this.missingRegimes;
     // A match on the lists we have is still a match, but "clear" would claim lists we never checked.
     if (result.label === 'CLEAR' && missing.length > 0) throw new IncompleteListsError(missing);
     const regimes = { ...result.regimes } as ScreenResponse['regimes'];
     for (const regime of missing) regimes[regime] = 'unavailable';
     const summary =
-      missing.length > 0 ? `${result.summary} Not checked: the ${missing.join(', ')} list${missing.length > 1 ? 's were' : ' was'} unavailable.` : result.summary;
+      (missing.length > 0 ? `${result.summary} Not checked: the ${missing.join(', ')} list${missing.length > 1 ? 's were' : ' was'} unavailable.` : result.summary) +
+      ignoredNote(ignored);
     const matches = result.candidates.map((c) => ({ name: c.matched_name, list: c.regime, score: c.score, verdict: c.verdict, notice: c.notice }));
     return {
       ...result,
@@ -104,8 +117,9 @@ export class ScreeningService {
     };
   }
 
+  // The network's router fills dob and nationality from free text, so the verdict never fails over them.
   verdict(raw: Record<string, unknown>, now: Date = new Date()): VerdictResponse {
-    const full = this.screen(raw, now);
+    const full = this.screen(raw, now, { lenient: true });
     const list_versions: Partial<Record<Regime, string>> = {};
     for (const regime of Object.keys(full.regimes) as Regime[]) {
       const loaded = full.lists.find((l) => l.regime === regime);
