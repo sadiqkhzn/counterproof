@@ -78,8 +78,7 @@ test('GET /verdict answers in a short form with the verdict first', async () => 
   assert.ok(body.matches.length >= 1 && body.matches.length <= 3);
   assert.deepEqual(Object.keys(body.matches[0]), ['name', 'list', 'score', 'verdict']);
   assert.match(body.notice, /^https?:\/\//, 'the top match keeps its official notice');
-  assert.equal(body.list_versions, undefined, 'list dates and the screening time stay in /screen');
-  assert.equal(body.screened_at, undefined);
+  assert.deepEqual(Object.keys(body.list_versions), ['US', 'UN', 'EU', 'UK']);
   assert.equal(body.candidates, undefined);
   assert.equal(body.near_misses, undefined);
   assert.equal(body.lists, undefined);

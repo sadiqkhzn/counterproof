@@ -27,9 +27,8 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
 };
 
 // The short answer served to the Telegraph network. Its scoring model reads at most 512 tokens, so the detail is cut to
-// the top matches (the node stores fields in alphabetical order, so their order here does not matter); /screen keeps
-// the full evidence. List publication dates and the screening time are left out: scored with the network's judge on
-// pool-style questions, an answer with them rated lower on every question (mean score 0.9967 against 0.9998 without).
+// the top matches and each list's published date and the whole answer fits (the node stores fields in alphabetical
+// order, so their order here does not matter); /screen keeps the full evidence.
 export type VerdictResponse = {
   name: string;
   matched: boolean;
@@ -41,6 +40,8 @@ export type VerdictResponse = {
   matches: { name: string | null; list: string; score: number; verdict: string }[];
   notice: string | null;
   regimes: ScreenResponse['regimes'];
+  list_versions: Partial<Record<Regime, string>>;
+  screened_at: string;
 };
 
 const VERDICT_MATCHES = 3;
@@ -119,6 +120,11 @@ export class ScreeningService {
   // The network's router fills dob and nationality from free text, so the verdict never fails over them.
   verdict(raw: Record<string, unknown>, now: Date = new Date()): VerdictResponse {
     const full = this.screen(raw, now, { lenient: true });
+    const list_versions: Partial<Record<Regime, string>> = {};
+    for (const regime of Object.keys(full.regimes) as Regime[]) {
+      const loaded = full.lists.find((l) => l.regime === regime);
+      list_versions[regime] = loaded ? (loaded.published_at?.slice(0, 10) ?? 'date not published') : 'unavailable';
+    }
     return {
       name: full.name,
       matched: full.matched,
@@ -130,6 +136,8 @@ export class ScreeningService {
       matches: full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict })),
       notice: full.matches[0]?.notice ?? null,
       regimes: full.regimes,
+      list_versions,
+      screened_at: full.screened_at,
     };
   }
 }
