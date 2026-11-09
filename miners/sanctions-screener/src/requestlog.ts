@@ -1,16 +1,19 @@
 // A lasting record of each request, so how the miner answered during a Telegraph scoring round can be checked
 // afterwards: Vercel's Hobby plan keeps runtime logs for about an hour, and a round covers several.
+// Records go to Redis, one list per UTC day. They used to be one Blob file each, but every upload is a Blob
+// "advanced operation" and every read a "simple" one; Hobby allows 2,000 and 10,000 a month, and going over locks
+// the store, which holds the sanctions lists, for 30 days.
 // Screening queries are names of people, so a record keeps which parameters were sent and the name's length, never
 // the name itself.
 
-import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { put } from '@vercel/blob';
 import { waitUntil } from '@vercel/functions';
 
-export const REQUEST_LOG_PREFIX = 'requests/';
-// Each record is one Blob write. A cap per instance and day keeps a flood of requests from using up the store's
-// monthly operations; the miner normally serves a few dozen requests a day.
+export const REQUEST_LOG_PREFIX = 'requests:';
+// Records expire after 45 days, past the end of the hackathon.
+const KEEP_SECONDS = 45 * 24 * 3600;
+// A cap per instance and day keeps a flood of requests from using up the store's monthly commands; the miner
+// normally serves a few dozen requests a day.
 const DAILY_LIMIT = 500;
 
 export type RequestRecord = {
@@ -60,14 +63,32 @@ export function describeRequest(req: IncomingMessage): Pick<RequestRecord, 'para
   return { params: [...new Set(query.keys())].sort(), name_length: name === null ? null : name.length, user_agent: userAgent, origin: from };
 }
 
+export type Write = (key: string, body: string) => Promise<unknown>;
+
+type RedisEnv = { KV_REST_API_URL?: string; KV_REST_API_TOKEN?: string };
+
+// Appends to a day's list over Upstash's REST API, or null when no Redis store is connected (then nothing is logged).
+export function redisWriter(env: RedisEnv = process.env, fetchFn: typeof fetch = fetch): Write | null {
+  const { KV_REST_API_URL: url, KV_REST_API_TOKEN: token } = env;
+  if (!url || !token) return null;
+  return async (key, body) => {
+    const response = await fetchFn(`${url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify([['RPUSH', key, body], ['EXPIRE', key, String(KEEP_SECONDS)]]),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) throw new Error(`redis: status ${response.status}`);
+  };
+}
+
 export class RequestLog {
-  private readonly write: (path: string, body: string) => Promise<unknown>;
+  private readonly write: Write;
   private day = '';
   private written = 0;
   private served = 0;
 
-  constructor(write: (path: string, body: string) => Promise<unknown> = (path, body) =>
-    put(path, body, { access: 'private', addRandomSuffix: false, contentType: 'application/json' })) {
+  constructor(write: Write) {
     this.write = write;
   }
 
@@ -85,7 +106,6 @@ export class RequestLog {
     }
     if (this.written >= DAILY_LIMIT) return;
     this.written++;
-    const path = `${REQUEST_LOG_PREFIX}${day}/${record.at}-${randomUUID().slice(0, 8)}.json`;
-    waitUntil(this.write(path, JSON.stringify(record)).catch((error: unknown) => console.error('Could not save the request record:', (error as Error).message)));
+    waitUntil(this.write(`${REQUEST_LOG_PREFIX}${day}`, JSON.stringify(record)).catch((error: unknown) => console.error('Could not save the request record:', (error as Error).message)));
   }
 }

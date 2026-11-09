@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
-import { describeRequest, RequestLog, type RequestRecord } from '../src/requestlog.ts';
+import { describeRequest, redisWriter, RequestLog, type RequestRecord } from '../src/requestlog.ts';
 
 const req = (method: string, url: string, userAgent?: string) => ({ method, url, headers: userAgent ? { 'user-agent': userAgent } : {} }) as IncomingMessage;
 
@@ -26,15 +26,15 @@ const record = (at: string): RequestRecord => ({ at, method: 'GET', path: '/verd
 
 test('records are saved by day, and a write failure does not throw', async () => {
   const saved: [string, string][] = [];
-  const log = new RequestLog(async (path, body) => {
-    saved.push([path, body]);
+  const log = new RequestLog(async (key, body) => {
+    saved.push([key, body]);
     if (saved.length === 2) throw new Error('store down');
   });
   log.record(record('2026-11-08T12:00:00.000Z'));
   log.record(record('2026-11-08T12:00:01.000Z'));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(saved.length, 2);
-  assert.match(saved[0]![0], /^requests\/2026-11-08\/2026-11-08T12:00:00\.000Z-[0-9a-f]{8}\.json$/);
+  assert.equal(saved[0]![0], 'requests:2026-11-08');
   assert.equal(JSON.parse(saved[0]![1]).path, '/verdict');
 });
 
@@ -51,4 +51,20 @@ test('at most 500 records a day per instance, and the count restarts the next da
   assert.equal(writes, 500);
   log.record(record('2026-11-09T00:00:00.000Z'));
   assert.equal(writes, 501);
+});
+
+test('records go to Redis, one list per day that expires; nothing is logged without a Redis store', async () => {
+  assert.equal(redisWriter({}), null);
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response('[{"result":1},{"result":1}]', { status: 200 });
+  }) as unknown as typeof fetch;
+  const write = redisWriter({ KV_REST_API_URL: 'https://kv.example', KV_REST_API_TOKEN: 't0k' }, fakeFetch)!;
+  await write('requests:2026-11-09', '{"path":"/verdict"}');
+  assert.equal(calls[0]!.url, 'https://kv.example/pipeline');
+  assert.equal((calls[0]!.init.headers as Record<string, string>).Authorization, 'Bearer t0k');
+  assert.deepEqual(JSON.parse(calls[0]!.init.body as string), [['RPUSH', 'requests:2026-11-09', '{"path":"/verdict"}'], ['EXPIRE', 'requests:2026-11-09', String(45 * 24 * 3600)]]);
+  const failing = redisWriter({ KV_REST_API_URL: 'https://kv.example', KV_REST_API_TOKEN: 't' }, (async () => new Response('', { status: 503 })) as unknown as typeof fetch)!;
+  await assert.rejects(failing('k', 'v'), /status 503/);
 });

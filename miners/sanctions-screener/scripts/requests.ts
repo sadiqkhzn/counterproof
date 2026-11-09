@@ -1,25 +1,18 @@
 // Prints the saved request records for one UTC day (default today), oldest first, with a count by path and status.
-// Needs BLOB_READ_WRITE_TOKEN: node --env-file=.env scripts/requests.ts [YYYY-MM-DD]
+// One Redis command per day. Needs KV_REST_API_URL and KV_REST_API_TOKEN (vercel env pull):
+//   node --env-file=.env scripts/requests.ts [YYYY-MM-DD]
+// Records from 8-9 Nov 2026 are still in Blob under requests/<day>/; reading them costs one Blob operation each.
 
-import { get, list } from '@vercel/blob';
 import { REQUEST_LOG_PREFIX, type RequestRecord } from '../src/requestlog.ts';
 
 const day = process.argv[2] ?? new Date().toISOString().slice(0, 10);
 if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`expected a date such as 2026-11-08, got "${day}"`);
 
-const paths: string[] = [];
-let cursor: string | undefined;
-do {
-  const page = await list({ prefix: `${REQUEST_LOG_PREFIX}${day}/`, cursor });
-  paths.push(...page.blobs.map((b) => b.pathname));
-  cursor = page.hasMore ? page.cursor : undefined;
-} while (cursor);
-
-const records: RequestRecord[] = [];
-for (const path of paths) {
-  const result = await get(path, { access: 'private', useCache: false });
-  if (result?.statusCode === 200) records.push(JSON.parse(await new Response(result.stream).text()) as RequestRecord);
-}
+const { KV_REST_API_URL: url, KV_REST_API_TOKEN: token } = process.env;
+if (!url || !token) throw new Error('set KV_REST_API_URL and KV_REST_API_TOKEN (vercel env pull)');
+const response = await fetch(`${url}/lrange/${REQUEST_LOG_PREFIX}${day}/0/-1`, { headers: { Authorization: `Bearer ${token}` } });
+if (!response.ok) throw new Error(`redis: status ${response.status}`);
+const records = ((await response.json()) as { result: string[] }).result.map((r) => JSON.parse(r) as RequestRecord);
 records.sort((a, b) => a.at.localeCompare(b.at));
 
 for (const r of records) {

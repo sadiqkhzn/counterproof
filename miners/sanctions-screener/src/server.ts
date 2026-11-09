@@ -3,7 +3,7 @@ import { BlobListFiles } from './blob.ts';
 import { cronAuthorized, listsChanged, ReloadSchedule } from './cron.ts';
 import { createHandler, errorCode, requestPath, responseDigest, send } from './http.ts';
 import { ServiceHolder } from './refresh.ts';
-import { describeRequest, RequestLog } from './requestlog.ts';
+import { describeRequest, redisWriter, RequestLog } from './requestlog.ts';
 import { ListStore } from './sources.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -53,10 +53,11 @@ async function runCron(req: IncomingMessage, res: ServerResponse): Promise<void>
   send(res, ok ? 200 : 500, { ok, lists, failures });
 }
 
-// Kept in Blob on Vercel, where runtime logs outlast a scoring round only on paid plans. The daily cron and the
+// Kept in Redis on Vercel, where runtime logs outlast a scoring round only on paid plans. The daily cron and the
 // keep-warm ping to /healthz (every few minutes, so a scoring request finds a running instance) are not recorded.
 const UNLOGGED = new Set(['/cron/refresh', '/healthz']);
-const requestLog = ON_VERCEL && files ? new RequestLog() : null;
+const logWriter = ON_VERCEL ? redisWriter() : null;
+const requestLog = logWriter ? new RequestLog(logWriter) : null;
 
 const server = createServer((req, res) => {
   const started = Date.now();
