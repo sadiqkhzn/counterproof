@@ -80,7 +80,7 @@ const server = createServer((req, res) => {
 if (ON_VERCEL) {
   // Load before listening, so a cold start answers its first request with the lists in place.
   await refresh().catch((error: unknown) => console.error('Initial list load failed', error));
-  console.log(JSON.stringify({ boot: holder.lastTimings }));
+  console.log(JSON.stringify({ boot: holder.lastTimings, request_log: requestLog ? 'redis' : 'off' }));
   server.listen(PORT);
 } else {
   server.listen(PORT, () => {
