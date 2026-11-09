@@ -66,11 +66,13 @@ test('answers in the intent\'s own fields, asked by name', async () => {
   assert.deepEqual(clear.matches, []);
 });
 
-test('GET /verdict answers in a short form with the verdict first', async () => {
+test('GET /verdict answers in a short form with the canonical fields first', async () => {
   current = new ScreeningService(entries, REGIMES.map(status));
   const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
   assert.equal(code, 200);
-  assert.deepEqual(Object.keys(body).slice(0, 5), ['name', 'matched', 'label', 'summary', 'confidence'], 'the verdict comes first');
+  assert.deepEqual(Object.keys(body).slice(0, 6), ['name', 'matched', 'match_score', 'summary', 'lists', 'matches'], 'the canonical fields come first');
+  // Every field telegraph.yaml maps is still there.
+  for (const key of ['label', 'confidence', 'is_match', 'notice', 'regimes', 'list_versions', 'screened_at']) assert.ok(key in body, key);
   assert.equal(body.name, 'Katanga Germain');
   assert.equal(body.matched, true);
   assert.equal(body.label, 'BLOCK');
@@ -81,7 +83,9 @@ test('GET /verdict answers in a short form with the verdict first', async () => 
   assert.deepEqual(Object.keys(body.list_versions), ['US', 'UN', 'EU', 'UK']);
   assert.equal(body.candidates, undefined);
   assert.equal(body.near_misses, undefined);
-  assert.equal(body.lists, undefined);
+  // Each list screened, with the version used: what a CLEAR was checked against.
+  assert.equal(body.lists.length, 4);
+  assert.match(body.lists[0], /^US OFAC SDN \(published \d{4}-\d{2}-\d{2}\)$/);
 });
 
 test('/verdict stays short when many names come close', async () => {

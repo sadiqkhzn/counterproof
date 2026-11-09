@@ -26,18 +26,20 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
   match_score: number;
 };
 
-// The short answer served to the Telegraph network. Its scoring model reads at most 512 tokens, so the detail is cut to
-// the top matches and each list's published date and the whole answer fits (the node stores fields in alphabetical
-// order, so their order here does not matter); /screen keeps the full evidence.
+// The short answer served to the Telegraph network; /screen keeps the full evidence. The network's canonical fields
+// (name, matched, match_score, lists, matches) and the summary come first: the judge reads only the first 160 tokens.
+// `lists` names each list screened with the version used, so a CLEAR still shows what it was checked against.
+// Every field telegraph.yaml maps stays, so the router's output mapping is unchanged.
 export type VerdictResponse = {
   name: string;
   matched: boolean;
-  label: ScreenResponse['label'];
-  summary: string;
-  confidence: number;
   match_score: number;
-  is_match: boolean;
+  summary: string;
+  lists: string[];
   matches: { name: string | null; list: string; score: number; verdict: string }[];
+  label: ScreenResponse['label'];
+  confidence: number;
+  is_match: boolean;
   notice: string | null;
   regimes: ScreenResponse['regimes'];
   list_versions: Partial<Record<Regime, string>>;
@@ -45,6 +47,12 @@ export type VerdictResponse = {
 };
 
 const VERDICT_MATCHES = 3;
+const LIST_NAMES: Record<Regime, string> = {
+  US: 'US OFAC SDN',
+  UN: 'UN Security Council Consolidated List',
+  EU: 'EU Consolidated Financial Sanctions List',
+  UK: 'UK Sanctions List',
+};
 
 const FIELD_NAMES: Record<OptionalField, string> = { dob: 'date of birth', nationality: 'nationality', type: 'subject type' };
 
@@ -125,15 +133,20 @@ export class ScreeningService {
       const loaded = full.lists.find((l) => l.regime === regime);
       list_versions[regime] = loaded ? (loaded.published_at?.slice(0, 10) ?? 'date not published') : 'unavailable';
     }
+    const lists = (Object.keys(list_versions) as Regime[]).map((regime) => {
+      const version = list_versions[regime]!;
+      return `${LIST_NAMES[regime]} (${/^\d{4}-\d{2}-\d{2}$/.test(version) ? `published ${version}` : version})`;
+    });
     return {
       name: full.name,
       matched: full.matched,
-      label: full.label,
-      summary: full.summary,
-      confidence: full.confidence,
       match_score: full.match_score,
-      is_match: full.is_match,
+      summary: full.summary,
+      lists,
       matches: full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict })),
+      label: full.label,
+      confidence: full.confidence,
+      is_match: full.is_match,
       notice: full.matches[0]?.notice ?? null,
       regimes: full.regimes,
       list_versions,

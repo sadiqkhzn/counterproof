@@ -270,8 +270,26 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
   return { hits, nearMisses };
 }
 
-function summarize(label: Label, candidates: Candidate[], input: string): string {
-  if (label === 'CLEAR') return `No sanctions-list entry closely matches "${input}" on the US, UN, EU or UK lists.`;
+// A near miss whose name matches strongly but whose date of birth, nationality or type contradicts the input. A CLEAR
+// answer names it with the reason, as a reviewer would record a discounted hit, instead of saying nothing matched.
+const CONTRADICTION = /^(birth year differs|nationality differs|listed as )/;
+
+function ruledOut(nearMisses: Candidate[]): { candidate: Candidate; reason: string } | null {
+  for (const candidate of nearMisses) {
+    const reason = candidate.reasons.find((r) => CONTRADICTION.test(r));
+    if (reason && (candidate.name_score ?? 0) >= THRESHOLDS.review) return { candidate, reason };
+  }
+  return null;
+}
+
+function summarize(label: Label, candidates: Candidate[], input: string, nearMisses: Candidate[] = []): string {
+  const nothing = `No sanctions-list entry closely matches "${input}" on the US, UN, EU or UK lists.`;
+  if (label === 'CLEAR') {
+    const namesake = ruledOut(nearMisses);
+    if (!namesake) return nothing;
+    const { candidate, reason } = namesake;
+    return `Not a match: "${candidate.matched_name}" on the ${candidate.regime} list shares the name (${Math.round((candidate.name_score ?? 0) * 100)}% similar), but ${reason}. No other entry closely matches "${input}" on the US, UN, EU or UK lists.`;
+  }
   const top = candidates[0]!;
   const regimes = [...new Set(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime))].join(', ');
   const verb = label === 'BLOCK' ? 'Match' : 'Possible match';
@@ -302,7 +320,7 @@ export function screen(index: ScreeningIndex, query: Query): ScreeningResult {
     input: { value: detected.value, detected_as: detected.kind === 'identifier' ? detected.label : 'name' },
     label,
     confidence,
-    summary: summarize(label, hits, detected.value),
+    summary: summarize(label, hits, detected.value, nearMisses),
     regimes,
     // The label and per-list results above use every hit; only the list shown is capped.
     candidates: hits.slice(0, MAX_CANDIDATES),
