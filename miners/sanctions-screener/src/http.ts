@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { InputError } from './request.ts';
@@ -22,11 +23,21 @@ export function errorCode(res: ServerResponse): string | null {
   return errorCodes.get(res) ?? null;
 }
 
+// The size and sha256 of each JSON response, for the request log: what the network received can be matched later to
+// an answer re-created from the same request, without keeping the answer (it names the screened party).
+const digests = new WeakMap<ServerResponse, { bytes: number; sha256: string }>();
+
+export function responseDigest(res: ServerResponse): { bytes: number; sha256: string } | null {
+  return digests.get(res) ?? null;
+}
+
 export function send(res: ServerResponse, status: number, body: unknown): void {
   const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
   if (typeof code === 'string') errorCodes.set(res, code);
+  const text = JSON.stringify(body);
+  digests.set(res, { bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') });
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-  res.end(JSON.stringify(body));
+  res.end(text);
 }
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {

@@ -25,6 +25,8 @@ export type RequestRecord = {
   boot?: { load_ms: number; build_ms: number } | null;
   // The error code of a failed request (INVALID_DOB, LISTS_LOADING ...), never its message.
   error_code?: string | null;
+  // Size and sha256 of the JSON answer sent back (never the answer itself).
+  response?: { bytes: number; sha256: string } | null;
   // Query parameter names, or null for a POST body (not read twice).
   params: string[] | null;
   name_length: number | null;

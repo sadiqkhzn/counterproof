@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { BlobListFiles } from './blob.ts';
 import { cronAuthorized, listsChanged, ReloadSchedule } from './cron.ts';
-import { createHandler, errorCode, requestPath, send } from './http.ts';
+import { createHandler, errorCode, requestPath, responseDigest, send } from './http.ts';
 import { ServiceHolder } from './refresh.ts';
 import { describeRequest, RequestLog } from './requestlog.ts';
 import { ListStore } from './sources.ts';
@@ -66,7 +66,7 @@ const server = createServer((req, res) => {
   res.on('finish', () => {
     const entry = { at: new Date(started).toISOString(), method: req.method ?? '', path: path ?? '(unreadable path)', status: res.statusCode, ms: Date.now() - started };
     console.log(JSON.stringify(entry));
-    if (requestLog && !UNLOGGED.has(path ?? '')) requestLog.record({ ...entry, cold, ...(cold && { boot: holder.lastTimings }), error_code: errorCode(res), ...describeRequest(req) });
+    if (requestLog && !UNLOGGED.has(path ?? '')) requestLog.record({ ...entry, cold, ...(cold && { boot: holder.lastTimings }), error_code: errorCode(res), response: responseDigest(res), ...describeRequest(req) });
   });
   const work = req.method === 'GET' && path === '/cron/refresh' ? runCron(req, res) : (keepCurrent(), handle(req, res));
   work.catch((error: unknown) => {
