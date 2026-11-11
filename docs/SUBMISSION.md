@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Tracks | Apps & Agents; Miners; Evaluators (test material only) |
+| Tracks | Apps & Agents; Miners; Evaluators (adapter and evaluation material). Each has its own section and evidence below |
 | Missions | 01 Exchange, 04 Legal, 08 Commodities |
 | Live app | <https://counterproof-app.vercel.app> |
 | Live miner | <https://counterproof-screener.vercel.app> (Telegraph registration 5138, id 731002; first registered on 3 Nov as 4967) |
@@ -33,6 +33,17 @@ Results are information for a compliance decision, not legal clearance.
 **Why would someone adopt it?** It gives a clear verdict with its reasons, shows what could not be checked, and refuses to say CLEAR when the owners or counterparties could not be checked. The audit pack is evidence that can be handed to an auditor or counterparty.
 
 **How can someone try it?** Open the live app and press one of the "Try a hard case" examples. No sign-up is needed. Developers can `npm install counterproof-sdk`, and AI agents can add the MCP server with `npx -y counterproof-mcp`; both use the public deployment with no setup.
+
+**How does it make money on mainnet?** Three income streams, one per track:
+- **Per-check fees:** the app charges per check. Its main variable cost is the Telegraph purchase ($0.01 on testnet), and the list data is free public data.
+- **Miner earnings:** the miner earns on every `SANCTIONS_SCREENING_MATCH_GENERAL` request Telegraph routes to it. Routing favours the top-ranked miner, and ours has been ranked #1 (see the Miner track).
+- **Adapter rewards:** our evaluation adapter is the network's canonical scorer for sanctions screening, and canonical adapters earn ongoing rewards under the protocol rules.
+
+**Why not the alternatives?**
+- **Commercial screening services:** these are usually sold on annual contracts with minimums, which doesn't fit an agent that needs one check before one payment.
+- **Running your own pipeline:** downloading the four official lists means parsing four formats, refreshing them daily, matching names across spellings and scripts, and keeping evidence of which version was used. Counterproof does that once, for a cent a check, with an audit pack that proves it.
+
+**First customers:** agents and apps that move money or onboard counterparties on Telegraph. Procurement and vendor-onboarding flows are the closest fit: they already verify vendors through Telegraph but don't sanctions-screen them.
 
 No outside customers or users are claimed. The activity listed below is our own testing.
 
@@ -121,6 +132,52 @@ cd ../../app && npm ci && npm test
 cd ../miners/sanctions-screener && npm ci && npm test
 ```
 
+## Miner track: `counterproof-sanctions-screener`
+
+A Telegraph miner for `SANCTIONS_SCREENING_MATCH_GENERAL`: one call screens a name, IMO number, LEI or wallet against
+the US (OFAC SDN and non-SDN), UN, EU and UK lists, refreshed daily, and answers in the intent's canonical fields.
+
+| | |
+|---|---|
+| Registration | 5138 (id 731002) on Ethereum Sepolia. Status: <https://devnode.telegraphprotocol.com/api/miners/5138> |
+| Endpoint | <https://counterproof-screener.vercel.app/verdict?name=Germain%20Katanga&dob=1978> (free to try) |
+| Price | $0.01 per request (`min_price_usdc: 0.01`) |
+
+**Rank on the network's own leaderboard** (`/leaderboard/miners/epoch/<n>?intent=SANCTIONS_SCREENING_MATCH_GENERAL`):
+
+| Round | Rank | Score |
+|---|---|---|
+| 2052 | #1 of 18 | 0.9996 |
+| 2054 | #1 of 18 | 1.0 |
+| 2056 | #1 of 18 | 1.0 |
+| 2058 | #1 of 18 | 1.0 |
+| 2060 | #1 of 18 | 1.0 |
+
+**Quality checks, reproducible from the repository:**
+- 155 labelled screening cases in `miners/sanctions-screener/bench/` (our own cases), covering transliteration, typos,
+  aliases, identifiers, namesakes and unlisted parties: 155/155 correct.
+- 123 automated tests (122 pass, 1 skipped), including a 600-combination input fuzz test that every request must pass with a screening
+  rather than an error.
+
+## Evaluator track: sanctions evaluation adapter and evaluation material
+
+**The adapter is canonical.** Our evaluation adapter for the `SANCTIONS_SCREENING_MATCH` family is the network's
+scorer for sanctions screening:
+- Promoted on 9 Nov 2026, 18:16 UTC, as the first Canonical for the family, at **72.41% on 29 hidden
+  evaluation-pool pairs** (floor 70%).
+- WASM registration 279, tx [`0x8314221d…`](https://sepolia.etherscan.io/tx/0x8314221dfff152714fef2a648827fc377428dc7ffc1f9435f854baaa36dfc266).
+- Status: <https://devnode.telegraphprotocol.com/api/wasm>, under `SANCTIONS_SCREENING_MATCH`.
+- Package and hashes: <https://github.com/sadiqkhzn/counterproof-sanctions-adapter>. Anyone can verify the file
+  against the registered keccak256 and load it with Telegraph's adapter kit.
+- Detailed evaluation evidence (training data design, measurements on the validators' runtime, known limits) is
+  available to the judges privately.
+
+**Evaluation material.** 178 attested question pairs for `SANCTIONS_SCREENING_MATCH_GENERAL`, every one sourced to an
+official list:
+- 66 on 3 Nov ([bounty #78](https://github.com/telegraphprotocol/bounties/issues/78)) and 112 on 8 Nov.
+- Signed by the miner wallet `0x8d1a7ca01fC8Fa84000A7c7A1cF9e01f644A84B7`.
+- State: `GET /api/evalpool/submissions/mine?submitter=0x8d1a7ca01fc8fa84000a7c7a1cf9e01f644a84b7&intent_id=SANCTIONS_SCREENING_MATCH_GENERAL`.
+
 ## Evidence
 
 All transactions are on Ethereum Sepolia.
@@ -151,6 +208,7 @@ All transactions are on Ethereum Sepolia.
 | 8 Nov 2026 | Findings from training a sanctions evaluator adapter, shared on the bounty | [GitHub](https://github.com/telegraphprotocol/bounties/issues/78#issuecomment-6714122192) |
 | 8 Nov 2026 | 112 more evaluation pairs in the pool, aimed at answers that never address the question but still score above 0.99 | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568998940391641131) |
 | 10 Nov 2026 | Sanctions miner #1 of 18 in round 2052; our sanctions evaluation adapter is canonical for SANCTIONS_SCREENING_MATCH (registration 279) | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1569483616684081152), [X](https://x.com/sadiqkhzn/status/2119926098427621637) |
+| 11 Nov 2026 | Technical feedback to two other builders who buy from Telegraph: adding sanctions screening to a token-diligence agent and to a procurement vendor check | [Discord](https://discord.com/channels/1438396125609463881/1569617432480317450/1569864279329472525), [Discord](https://discord.com/channels/1438396125609463881/1569379402360553692/1569864123838234655)  The token-diligence builder replied publicly the same day that sanctions will now always be checked by two miners, with any disagreement sent to human review. |
 
 Contributions to Telegraph: 178 evaluation question pairs in the node's evaluation pool (the first 66 on [bounty #78](https://github.com/telegraphprotocol/bounties/issues/78)), a fix for two adapter-kit bugs ([telegraph-wasm-baseline#9](https://github.com/telegraphprotocol/telegraph-wasm-baseline/pull/9)) and a docs link fix ([bounties#172](https://github.com/telegraphprotocol/bounties/pull/172)).
 
