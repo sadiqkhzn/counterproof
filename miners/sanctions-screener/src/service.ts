@@ -30,7 +30,9 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
 // (name, matched, match_score, lists, matches) and the summary come first: the judge reads only the first 160 tokens.
 // `lists` names each list screened with the version used, so a CLEAR still shows what it was checked against.
 // Every field telegraph.yaml maps stays, so the router's output mapping is unchanged.
+// `answer` repeats the summary as the first line, so a reader (or the judge) gets the verdict in plain words first.
 export type VerdictResponse = {
+  answer: string;
   name: string;
   matched: boolean;
   match_score: number;
@@ -138,6 +140,7 @@ export class ScreeningService {
       return `${LIST_NAMES[regime]} (${/^\d{4}-\d{2}-\d{2}$/.test(version) ? `published ${version}` : version})`;
     });
     return {
+      answer: full.summary,
       name: full.name,
       matched: full.matched,
       match_score: full.match_score,

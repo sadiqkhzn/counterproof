@@ -70,7 +70,8 @@ test('GET /verdict answers in a short form with the canonical fields first', asy
   current = new ScreeningService(entries, REGIMES.map(status));
   const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
   assert.equal(code, 200);
-  assert.deepEqual(Object.keys(body).slice(0, 6), ['name', 'matched', 'match_score', 'summary', 'lists', 'matches'], 'the canonical fields come first');
+  assert.deepEqual(Object.keys(body).slice(0, 7), ['answer', 'name', 'matched', 'match_score', 'summary', 'lists', 'matches'], 'the plain answer, then the canonical fields');
+  assert.equal(body.answer, body.summary, 'the answer line is the summary, word for word');
   // Every field telegraph.yaml maps is still there.
   for (const key of ['label', 'confidence', 'is_match', 'notice', 'regimes', 'list_versions', 'screened_at']) assert.ok(key in body, key);
   assert.equal(body.name, 'Katanga Germain');
