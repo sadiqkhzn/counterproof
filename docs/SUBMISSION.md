@@ -160,9 +160,10 @@ the US (OFAC SDN and non-SDN), UN, EU and UK lists, refreshed daily, and answers
 | 2070 | #4 of 19 | 1.0 (ten miners tied at 1.0) |
 | 2072 | #2 of 20 | 1.0 (fourteen miners tied at 1.0) |
 | 2074 | #2 of 20 | 1.0 (ten miners tied at 1.0) |
+| 2076 | #3 of 20 | 1.0 (eighteen miners tied at 1.0) |
 
-That is every round in which sanctions screening was scored since 2052: #1 in 8 of 13, and a top score of 1.0 in
-the other five, where the order among tied miners is not published.
+That is every round in which sanctions screening was scored since 2052: #1 in 8 of 14, and a top score of 1.0 in
+the other six, where the order among tied miners is not published.
 
 **Independent buyers.** tgp-guard, a pre-flight guard for autonomous agents built by another team, buys our miner
 directly as the sanctions second opinion in its checks (`/engine/v1/ask/731002`). Its public log records 7 paid
