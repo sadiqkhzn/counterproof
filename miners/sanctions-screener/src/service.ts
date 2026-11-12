@@ -30,7 +30,8 @@ export type ScreenResponse = Omit<ScreeningResult, 'regimes'> & {
 // (name, matched, match_score, lists, matches) and the summary come first: the judge reads only the first 160 tokens.
 // `lists` names each list screened with the version used, so a CLEAR still shows what it was checked against.
 // Every field telegraph.yaml maps stays, so the router's output mapping is unchanged.
-// `answer` repeats the summary as the first line, so a reader (or the judge) gets the verdict in plain words first.
+// `answer` gives the result on each list in one sentence, then the summary, so a reader (or the judge) gets the
+// verdict in plain words first.
 export type VerdictResponse = {
   answer: string;
   name: string;
@@ -55,6 +56,28 @@ const LIST_NAMES: Record<Regime, string> = {
   EU: 'EU Consolidated Financial Sanctions List',
   UK: 'UK Sanctions List',
 };
+
+const SHORT_LIST_NAMES: Record<Regime, string> = {
+  US: 'US OFAC SDN list',
+  UN: 'UN Security Council list',
+  EU: 'EU consolidated list',
+  UK: 'UK sanctions list',
+};
+const VERDICT_WORDS: Record<ScreenResponse['label'], string> = { BLOCK: 'Match', REVIEW: 'Possible match', CLEAR: 'No match' };
+
+function joinNames(names: string[], last: 'or' | 'and'): string {
+  return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} ${last} ${names[names.length - 1]}`;
+}
+
+// One sentence with the result on each list screened, so the answer to "check X against these lists" comes first.
+function perListLine(full: ScreenResponse, top: VerdictResponse['matches'][number] | undefined): string {
+  const regimes = Object.keys(full.regimes) as Regime[];
+  const hit = regimes.filter((r) => full.regimes[r] === 'match' || full.regimes[r] === 'possible');
+  const clear = regimes.filter((r) => full.regimes[r] === 'clear').map((r) => SHORT_LIST_NAMES[r]);
+  if (hit.length === 0 || !top) return clear.length > 0 ? `No match for "${full.name}" on the ${joinNames(clear, 'or')}.` : '';
+  const found = `${VERDICT_WORDS[full.label]}: "${full.name}" matches "${top.name}" on the ${joinNames(hit.map((r) => SHORT_LIST_NAMES[r]), 'and')} (score ${top.score}).`;
+  return clear.length > 0 ? `${found} Not found on the ${joinNames(clear, 'or')}.` : found;
+}
 
 const FIELD_NAMES: Record<OptionalField, string> = { dob: 'date of birth', nationality: 'nationality', type: 'subject type' };
 
@@ -139,14 +162,16 @@ export class ScreeningService {
       const version = list_versions[regime]!;
       return `${LIST_NAMES[regime]} (${/^\d{4}-\d{2}-\d{2}$/.test(version) ? `published ${version}` : version})`;
     });
+    const matches = full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict }));
+    const line = perListLine(full, matches[0]);
     return {
-      answer: full.summary,
+      answer: line ? `${line} ${full.summary}` : full.summary,
       name: full.name,
       matched: full.matched,
       match_score: full.match_score,
       summary: full.summary,
       lists,
-      matches: full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict })),
+      matches,
       label: full.label,
       confidence: full.confidence,
       is_match: full.is_match,

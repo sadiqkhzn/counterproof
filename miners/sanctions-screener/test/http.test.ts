@@ -71,7 +71,8 @@ test('GET /verdict answers in a short form with the canonical fields first', asy
   const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
   assert.equal(code, 200);
   assert.deepEqual(Object.keys(body).slice(0, 7), ['answer', 'name', 'matched', 'match_score', 'summary', 'lists', 'matches'], 'the plain answer, then the canonical fields');
-  assert.equal(body.answer, body.summary, 'the answer line is the summary, word for word');
+  assert.ok(body.answer.endsWith(body.summary), 'the answer ends with the summary, word for word');
+  assert.match(body.answer, /^Match: "Katanga Germain" matches ".+" on the .+ \(score [\d.]+\)\./, 'the answer leads with the result per list');
   // Every field telegraph.yaml maps is still there.
   for (const key of ['label', 'confidence', 'is_match', 'notice', 'regimes', 'list_versions', 'screened_at']) assert.ok(key in body, key);
   assert.equal(body.name, 'Katanga Germain');
@@ -95,7 +96,7 @@ test('/verdict stays short when many names come close', async () => {
     const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent(q)}`);
     assert.equal(code, 200);
     assert.ok(body.matches.length <= 3, q);
-    assert.ok(JSON.stringify(body).length < 1200, `${q}: ${JSON.stringify(body).length} characters`);
+    assert.ok(JSON.stringify(body).length < 1400, `${q}: ${JSON.stringify(body).length} characters`);
   }
 });
 
@@ -103,6 +104,7 @@ test('/verdict reports a clear result and a missing name the same way as /screen
   current = new ScreeningService(entries, REGIMES.map(status));
   const clear = (await getJson('/verdict?name=Zyxwvut%20Qponmlk')).body;
   assert.deepEqual([clear.matched, clear.label, clear.match_score, clear.matches, clear.notice], [false, 'CLEAR', 0, [], null]);
+  assert.ok(clear.answer.startsWith('No match for "Zyxwvut Qponmlk" on the US OFAC SDN list, UN Security Council list, EU consolidated list or UK sanctions list. '), clear.answer);
   assert.equal((await getJson('/verdict')).body.error.code, 'MISSING_INPUT');
   assert.equal((await getJson('/screen?q=x&type=company')).status, 400, '/screen stays strict');
   const post = await getJson('/verdict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Katanga Germain', dob: '1978-04-28' }) });
