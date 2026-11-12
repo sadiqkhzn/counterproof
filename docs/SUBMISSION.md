@@ -201,6 +201,12 @@ official list:
 - Signed by the miner wallet `0x8d1a7ca01fC8Fa84000A7c7A1cF9e01f644A84B7`.
 - State: `GET /api/evalpool/submissions/mine?submitter=0x8d1a7ca01fc8fa84000a7c7a1cf9e01f644a84b7&intent_id=SANCTIONS_SCREENING_MATCH_GENERAL`.
 
+**Weather evaluation material.** 60 attested question pairs for `WEATHER_FORECAST_VERIFY_GENERAL` on 12 Nov, each
+sourced to a NOAA GHCN-Daily station record and signed by the same wallet:
+- All 60 eligible. They made us the pool's fifth eligible contributor, which is the minimum for the family's hidden
+  evaluation set, so it was published that day (corpus `9df6e7a7…`, active from round 2075).
+- State: `GET /api/evalpool/status?intent_id=WEATHER_FORECAST_VERIFY_GENERAL`.
+
 ## Evidence
 
 All transactions are on Ethereum Sepolia.
