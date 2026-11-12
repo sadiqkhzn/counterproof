@@ -152,6 +152,21 @@ the US (OFAC SDN and non-SDN), UN, EU and UK lists, refreshed daily, and answers
 | 2056 | #1 of 18 | 1.0 |
 | 2058 | #1 of 18 | 1.0 |
 | 2060 | #1 of 18 | 1.0 |
+| 2062 | #1 of 18 | 1.0 |
+| 2064 | #1 of 18 | 1.0 |
+| 2065 | #4 of 19 | 1.0 (five miners tied at 1.0) |
+| 2067 | #1 of 19 | 1.0 |
+| 2068 | #2 of 19 | 1.0 (seven miners tied at 1.0) |
+
+That is every round in which sanctions screening was scored since 2052: #1 in 8 of 10, and a top score of 1.0 in
+the other two, where the order among tied miners is not published.
+
+**Independent buyers.** tgp-guard, a pre-flight guard for autonomous agents built by another team, buys our miner
+directly as the sanctions second opinion in its checks (`/engine/v1/ask/731002`). Its public log records 7 paid
+purchases from our miner on 11 Nov, each with its Telegraph signal hash:
+[`evidence/screen-log.jsonl`](https://github.com/georgeonweb3/tgp-guard/blob/main/evidence/screen-log.jsonl).
+Telegraph's own delivery stats count 46 paid deliveries by our miner in the last 30 days (to 11 Nov); that total also
+includes purchases made by our own app and tests.
 
 **Quality checks, reproducible from the repository:**
 - 155 labelled screening cases in `miners/sanctions-screener/bench/` (our own cases), covering transliteration, typos,
@@ -209,6 +224,8 @@ All transactions are on Ethereum Sepolia.
 | 8 Nov 2026 | 112 more evaluation pairs in the pool, aimed at answers that never address the question but still score above 0.99 | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1568998940391641131) |
 | 10 Nov 2026 | Sanctions miner #1 of 18 in round 2052; our sanctions evaluation adapter is canonical for SANCTIONS_SCREENING_MATCH (registration 279) | [Discord](https://discord.com/channels/1438396125609463881/1567285145457655828/1569483616684081152), [X](https://x.com/sadiqkhzn/status/2119926098427621637) |
 | 11 Nov 2026 | Technical feedback to two other builders who buy from Telegraph: adding sanctions screening to a token-diligence agent and to a procurement vendor check | [Discord](https://discord.com/channels/1438396125609463881/1569617432480317450/1569864279329472525), [Discord](https://discord.com/channels/1438396125609463881/1569379402360553692/1569864123838234655)  The token-diligence builder replied publicly the same day that sanctions will now always be checked by two miners, with any disagreement sent to human review. |
+| 11 Nov 2026 | Another team's agent guard (tgp-guard) adds our miner as its sanctions second opinion and logs 7 paid purchases | [GitHub](https://github.com/georgeonweb3/tgp-guard) |
+| 12 Nov 2026 | Tutorial: screen a counterparty for sanctions through Telegraph in 5 minutes (direct HTTP, a paid Telegraph purchase with x402, and the SDK) | [Gist](https://gist.github.com/sadiqkhzn/7cff75f07f9f5dc579f3d44963f5e422) |
 
 Contributions to Telegraph: 178 evaluation question pairs in the node's evaluation pool (the first 66 on [bounty #78](https://github.com/telegraphprotocol/bounties/issues/78)), a fix for two adapter-kit bugs ([telegraph-wasm-baseline#9](https://github.com/telegraphprotocol/telegraph-wasm-baseline/pull/9)) and a docs link fix ([bounties#172](https://github.com/telegraphprotocol/bounties/pull/172)).
 
