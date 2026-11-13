@@ -4,7 +4,7 @@ import { screen } from '../src/match.ts';
 import { nameTokens } from '../src/normalize.ts';
 import { ListStore } from '../src/sources.ts';
 import type { ListEntry } from '../src/types.ts';
-import { dropLastWord, pick, reverseWords, seededRng, typo } from './variants.ts';
+import { dropLastWord, firstAndLast, pick, reverseWords, seededRng, typo } from './variants.ts';
 
 // A check the labelled cases never saw, to catch rule changes that fit the benchmark but lose real matches.
 // Recall: a seeded random sample of listed people and companies, each screened as listed, with a typo, without its
@@ -38,6 +38,8 @@ const variants: [string, (name: string) => string | null][] = [
   ['last word dropped', dropLastWord],
   ['words reversed', reverseWords],
 ];
+// Scored apart from the variants above, so their numbers stay comparable with earlier runs: people only, no type given.
+const people = [...sample].filter((e) => e.subjectType === 'individual');
 const recall = variants.map(([label, make]) => {
   let found = 0;
   let total = 0;
@@ -49,6 +51,18 @@ const recall = variants.map(([label, make]) => {
   }
   return { label, found, total };
 });
+{
+  let found = 0;
+  let total = 0;
+  for (const entry of people) {
+    const query = firstAndLast(entry.names[0]!.value);
+    if (!query) continue;
+    total += 1;
+    const r = screen(index, { input: query });
+    if (r.candidates.some((c) => c.key === entry.key && c.verdict !== 'CLEAR')) found += 1;
+  }
+  recall.push({ label: 'person: first and last only, flagged', found, total });
+}
 
 const FIRST = ['James', 'Mary', 'Wei', 'Li', 'Hiroshi', 'Yuki', 'Priya', 'Rahul', 'Olga', 'Dmitri', 'Fatima', 'Omar', 'Kwame', 'Amara', 'Sofia', 'Lucas', 'Ana', 'Pedro', 'Emma', 'Noah', 'Chen', 'Mei', 'Sanjay', 'Aisha', 'Ibrahim', 'Elena', 'Marco', 'Giulia', 'Jan', 'Eva', 'Tomas', 'Nadia', 'Yusuf', 'Leila', 'Kenji', 'Sakura', 'Arjun', 'Deepa', 'Carlos', 'Lucia'];
 const LAST = ['Smith', 'Johnson', 'Wang', 'Zhang', 'Tanaka', 'Suzuki', 'Patel', 'Sharma', 'Ivanova', 'Smirnov', 'Mensah', 'Okafor', 'Silva', 'Santos', 'Garcia', 'Lopez', 'Muller', 'Schmidt', 'Rossi', 'Bianchi', 'Novak', 'Kowalski', 'Nguyen', 'Tran', 'Kim', 'Park', 'Haddad', 'Mansour', 'Dubois', 'Martin', 'Jensen', 'Larsen', 'Andersson', 'Nilsson', 'Cohen', 'Levi', 'Gupta', 'Reddy', 'Hernandez', 'Moreno'];

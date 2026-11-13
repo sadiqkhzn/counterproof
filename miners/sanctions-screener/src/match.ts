@@ -97,6 +97,18 @@ export function nameSimilarity(query: string[], candidate: string[], idf: (t: st
   return 0.65 * coverage(query, candidate) + 0.35 * coverage(candidate, query);
 }
 
+// A person searched by first name and surname only ("Moussa Essaadi" for "Moussa Ben Omar Ben Ali Essaadi") covers
+// little of a long listed name, so the blended score falls short of review even though both words are the listed
+// person's. When the query is exactly the listing's given name and surname, in either order, it is at least a REVIEW;
+// it never blocks on this alone. OFAC writes "LAST, First Middle", the other lists "First Middle Last".
+function givenAndSurname(query: string[], match: IndexedName): boolean {
+  if (match.entry.subjectType !== 'individual' || query.length !== 2 || match.tokens.length < 3) return false;
+  const t = match.tokens;
+  const ends: [string, string][] = match.name.includes(',') ? [[t[1]!, t[0]!]] : [[t[0]!, t[t.length - 1]!]];
+  return ends.some(([given, surname]) =>
+    (isAnchor(query[0]!, given) && isAnchor(query[1]!, surname)) || (isAnchor(query[1]!, given) && isAnchor(query[0]!, surname)));
+}
+
 function round(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
@@ -241,7 +253,8 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
     const match = index.names[position]!;
     const tokens = tokensFor(match.entry);
     if (tokens.length === 0) continue;
-    const nameScore = nameSimilarity(tokens, match.tokens, idf, match.entry.subjectType !== 'individual');
+    const blended = nameSimilarity(tokens, match.tokens, idf, match.entry.subjectType !== 'individual');
+    const nameScore = givenAndSurname(tokens, match) ? Math.max(blended, THRESHOLDS.review) : blended;
     if (nameScore < THRESHOLDS.nearMiss) continue;
     const current = bestPerEntry.get(match.entry.key);
     const rank = (m: IndexedName, s: number) => s - (m.strength === 'weak' ? 0.05 : 0);

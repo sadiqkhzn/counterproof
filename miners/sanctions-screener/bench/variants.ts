@@ -45,3 +45,15 @@ export function dropLastWord(name: string): string | null {
 export function reverseWords(name: string): string {
   return words(name).reverse().join(' ');
 }
+
+// A person's first and last name only, middle names and patronymics left out, as a payer usually types it.
+// OFAC writes "LAST, First Middle"; the other lists write "First Middle Last". Needs three or more words.
+export function firstAndLast(name: string): string | null {
+  if (name.includes(',')) {
+    const [last, rest] = name.split(',', 2) as [string, string];
+    const given = words(rest);
+    return given.length >= 2 && words(last).length === 1 ? `${given[0]} ${last.trim()}` : null;
+  }
+  const parts = words(name);
+  return parts.length >= 3 ? `${parts[0]} ${parts[parts.length - 1]}` : null;
+}

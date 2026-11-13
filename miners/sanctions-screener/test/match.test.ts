@@ -225,3 +225,14 @@ test("a match on OFAC's non-SDN list is a REVIEW that names the programme, never
   }
   assert.equal(screen(index, { input: 'OAO Novatek' }).label, 'REVIEW');
 });
+
+test('a person searched by given name and surname only is at least a REVIEW, never a BLOCK', () => {
+  const person = (key: string, value: string): ListEntry => ({ ...single(value, 'individual'), key: `UN:${key}`, regime: 'UN', sourceId: key });
+  const ix = new ScreeningIndex([person('T1', 'Tarek Ben Omar Ben Ali Zubayri'), person('T2', 'ZUBAYRI, Nadim Ben Youssef Ben Salah')]);
+  for (const q of ['Tarek Zubayri', 'Zubayri Tarek', 'Nadim Zubayri']) {
+    const r = screen(ix, { input: q });
+    assert.equal(r.label, 'REVIEW', q);
+  }
+  assert.equal(screen(ix, { input: 'Tarek Haddad' }).label, 'CLEAR');
+  assert.equal(screen(ix, { input: 'Tarek Zubayri' }).candidates[0]!.key, 'UN:T1');
+});
