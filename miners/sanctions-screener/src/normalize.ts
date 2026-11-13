@@ -1,3 +1,4 @@
+import { withinOneEdit } from './similarity.ts';
 import type { SubjectType } from './types.ts';
 
 const SPECIAL_LETTERS: Record<string, string> = {
@@ -11,6 +12,12 @@ const ENTITY_SUFFIXES = new Set([
 ]);
 
 const ENTITY_STOPWORDS = new Set(['the', 'and', 'of', 'for']);
+
+// A misspelt legal form ("Limiteq", "Compnay") is still the legal form: kept as a word it is rare, so it weighs heavily
+// and hides the company's real name. Only long forms count, where one edit is a typo rather than another word.
+const LONG_ENTITY_SUFFIXES = [...ENTITY_SUFFIXES].filter((s) => s.length >= 6);
+const isLegalForm = (token: string) =>
+  ENTITY_SUFFIXES.has(token) || (token.length >= 6 && LONG_ENTITY_SUFFIXES.some((s) => withinOneEdit(token, s)));
 
 const HONORIFICS = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'prof', 'sir', 'general', 'colonel', 'col', 'gen']);
 
@@ -95,7 +102,7 @@ export function nameTokens(raw: string, subjectType: SubjectType | null = null):
     for (const token of splitAbdCompound(piece)) {
       if (HONORIFICS.has(token) && !isEntity) continue;
       if (PARTICLES_DROPPED.has(token)) continue;
-      if (isEntity && (ENTITY_SUFFIXES.has(token) || ENTITY_STOPWORDS.has(token))) continue;
+      if (isEntity && (isLegalForm(token) || ENTITY_STOPWORDS.has(token))) continue;
       out.push(canonicalToken(token));
     }
   }

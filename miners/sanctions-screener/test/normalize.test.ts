@@ -74,3 +74,8 @@ test('reads identifiers typed with separators or in other capitalisations', () =
   assert.deepEqual(detectInput('BC1QA5WKGAEW2DKV56KFVJ49J0AV5NML45X9EK9HZ6'), { kind: 'identifier', type: 'CRYPTO', value: 'bc1qa5wkgaew2dkv56kfvj49j0av5nml45x9ek9hz6', label: 'Bitcoin address' });
   assert.equal(detectInput('Imogen Smith').kind, 'name', 'a name starting with "Imo" is still a name');
 });
+
+test('a misspelt long legal form is dropped like the legal form itself', () => {
+  assert.deepEqual(nameTokens('Limiteq Liability Compnay Orbital Krest', 'entity'), nameTokens('Limited Liability Company Orbital Krest', 'entity'));
+  assert.ok(nameTokens('Coq Holdings', 'entity').includes('coq'), 'short words are never treated as a misspelt legal form');
+});

@@ -5,7 +5,7 @@ Seed 20261024. 400 listed people and companies sampled at random; 300 distinct s
 | Variant of a listed name | Listed entry found |
 |---|---|
 | listed name | 100.0 % (400/400) |
-| one typo | 87.8 % (323/368) |
+| one typo | 94.6 % (348/368) |
 | last word dropped | 88.0 % (279/317) |
 | words reversed | 100.0 % (400/400) |
 | person: first and last only, flagged | 97.8 % (133/136) |
