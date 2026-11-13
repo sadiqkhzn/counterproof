@@ -161,9 +161,11 @@ the US (OFAC SDN and non-SDN), UN, EU and UK lists, refreshed daily, and answers
 | 2072 | #2 of 20 | 1.0 (fourteen miners tied at 1.0) |
 | 2074 | #2 of 20 | 1.0 (ten miners tied at 1.0) |
 | 2076 | #3 of 20 | 1.0 (eighteen miners tied at 1.0) |
+| 2078 | #3 of 20 | 1.0 (eleven miners tied at 1.0) |
+| 2080 | #3 of 20 | 1.0 (ten miners tied at 1.0) |
 
-That is every round in which sanctions screening was scored since 2052: #1 in 8 of 14, and a top score of 1.0 in
-the other six, where the order among tied miners is not published.
+That is every round in which sanctions screening was scored since 2052 (16 rounds, to 13 Nov): #1 in 8, and a top
+score of 1.0 in the other eight, where the order among tied miners is not published.
 
 **Independent buyers.** tgp-guard, a pre-flight guard for autonomous agents built by another team, buys our miner
 directly as the sanctions second opinion in its checks (`/engine/v1/ask/731002`). Its public log records 7 paid
@@ -185,10 +187,12 @@ includes purchases made by our own app and tests.
 
 ## Evaluator track: sanctions evaluation adapter and evaluation material
 
-**The adapter is canonical.** Our evaluation adapter for the `SANCTIONS_SCREENING_MATCH` family is the network's
-scorer for sanctions screening:
+**The family's first canonical adapter.** Our evaluation adapter for the `SANCTIONS_SCREENING_MATCH` family was the
+network's scorer for sanctions screening from 9 to 12 Nov 2026:
 - Promoted on 9 Nov 2026, 18:16 UTC, as the first Canonical for the family, at **72.41% on 29 hidden
   evaluation-pool pairs** (floor 70%).
+- Replaced on 12 Nov, 23:56 UTC, by another team's adapter, which scored 78.57% on the hidden pairs against our
+  64.29% at that check. A challenger needs a 2-point margin to take the slot back.
 - WASM registration 279, tx [`0x8314221d…`](https://sepolia.etherscan.io/tx/0x8314221dfff152714fef2a648827fc377428dc7ffc1f9435f854baaa36dfc266).
 - Status: <https://devnode.telegraphprotocol.com/api/wasm>, under `SANCTIONS_SCREENING_MATCH`.
 - Package and hashes: <https://github.com/sadiqkhzn/counterproof-sanctions-adapter>. Anyone can verify the file
