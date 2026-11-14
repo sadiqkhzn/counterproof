@@ -80,7 +80,11 @@ test('GET /verdict answers in a short form with the canonical fields first', asy
   assert.equal(body.label, 'BLOCK');
   assert.equal(body.is_match, true);
   assert.ok(body.matches.length >= 1 && body.matches.length <= 3);
-  assert.deepEqual(Object.keys(body.matches[0]), ['name', 'list', 'score', 'verdict']);
+  assert.deepEqual(Object.keys(body.matches[0]), ['name', 'list', 'list_name', 'score', 'verdict']);
+  // list is the regime code; list_name is the displayable list a routed app can show.
+  assert.match(body.matches[0].list, /^(US|UN|EU|UK)$/);
+  assert.equal(typeof body.matches[0].list_name, 'string');
+  assert.ok(body.matches[0].list_name.length > body.matches[0].list.length);
   assert.match(body.notice, /^https?:\/\//, 'the top match keeps its official notice');
   assert.deepEqual(Object.keys(body.list_versions), ['US', 'UN', 'EU', 'UK']);
   assert.equal(body.candidates, undefined);

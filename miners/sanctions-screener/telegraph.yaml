@@ -133,7 +133,7 @@ output_schema:
     confidence: { type: number, minimum: 0, maximum: 1 }
     match_score: { type: number, minimum: 0, maximum: 1, description: "Best match score, 0 to 1" }
     is_match: { type: boolean, description: "true only for BLOCK: a confirmed listing" }
-    matches: { type: array, description: "Up to 3 matching list entries: name, list, score, verdict" }
+    matches: { type: array, description: "Up to 3 matching list entries: name, list (regime code), list_name (displayable), score, verdict" }
     lists: { type: array, items: { type: string }, description: "Each list screened, with the publication date of the version used" }
     notice: { type: string, description: "Official notice of the top match, or null" }
     regimes: { type: object, description: "US, UN, EU, UK: match, possible, clear or unavailable" }

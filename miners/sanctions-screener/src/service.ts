@@ -39,7 +39,7 @@ export type VerdictResponse = {
   match_score: number;
   summary: string;
   lists: string[];
-  matches: { name: string | null; list: string; score: number; verdict: string }[];
+  matches: { name: string | null; list: string; list_name: string; score: number; verdict: string }[];
   label: ScreenResponse['label'];
   confidence: number;
   is_match: boolean;
@@ -175,7 +175,8 @@ export class ScreeningService {
       const version = list_versions[regime]!;
       return `${LIST_NAMES[regime]} (${/^\d{4}-\d{2}-\d{2}$/.test(version) ? `published ${version}` : version})`;
     });
-    const matches = full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict }));
+    // list is the regime code (US/UN/EU/UK); list_name gives routed apps a displayable list to show which one matched.
+    const matches = full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, list_name: SHORT_LIST_NAMES[list as Regime] ?? list, score, verdict }));
     const line = perListLine(full, matches[0]);
     return {
       answer: (line ? `${line} ${full.summary}` : full.summary) + answerTail(full, list_versions),
