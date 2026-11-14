@@ -143,7 +143,7 @@ test('with a wallet, a second opinion is bought from Telegraph and sealed with i
   const telegraph = {
     askIntent: async (intent: string, params: Record<string, unknown>) => {
       asked.push(JSON.stringify({ intent, params }));
-      return { minerId: '4433', minerName: 'second-miner', intent: 'SANCTIONS_SCREENING_MATCH', endpoint: '/screen', reasoning: null, result: { matches: [] }, costUsd: 0.01, durationMs: 300, signalHash: '0xsig', receipt: null };
+      return { minerId: '4000', minerName: 'second-miner', intent: 'SANCTIONS_SCREENING_MATCH', endpoint: '/screen', reasoning: null, result: { matches: [] }, costUsd: 0.01, durationMs: 300, signalHash: '0xsig', receipt: null };
     },
   };
   const outcome = await runCheck({ screener: screener(), telegraph }, { input: 'Ivan Petrov', type: 'individual', dob: '1974', nationality: 'Cyprus' }, NOW);
