@@ -1,0 +1,14 @@
+{
+  "name": "counterproof-filing-count",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Counts a company's filings of one form on SEC EDGAR in a period, from the SEC's public submissions API. A keyless truth source for REGULATORY_FILING_MONITOR.",
+  "type": "module",
+  "engines": { "node": "^22.18.0" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.8.0" }
+}
