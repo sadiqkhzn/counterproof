@@ -77,6 +77,9 @@ intent_mapping:
         from: nationality
         how: The person's country or nationality, only if the request gives one; otherwise leave it out.
     output:
+      answer:
+        path: answer
+        how: "One sentence with the result: match or no match, the list and listed name, the score, and the lists checked."
       name:
         path: name
       matched:
@@ -119,6 +122,7 @@ input_schema:
 output_schema:
   type: object
   properties:
+    answer: { type: string, description: "One-sentence result: match or no match, the listed name and list, the score, and which lists were checked" }
     name: { type: string, description: "The person, entity, vessel or wallet screened" }
     matched: { type: boolean, description: "true for a name match on any list (REVIEW or BLOCK), including near-matches" }
     label: { type: string, enum: [CLEAR, REVIEW, BLOCK] }
@@ -134,7 +138,7 @@ output_schema:
 
 semantics:
   signal_mapping:
-    label_field: label
+    label_field: answer
     confidence_field: confidence
     reason_field: summary
   supported_intents:
