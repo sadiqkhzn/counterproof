@@ -71,7 +71,7 @@ test('GET /verdict answers in a short form with the canonical fields first', asy
   const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
   assert.equal(code, 200);
   assert.deepEqual(Object.keys(body).slice(0, 7), ['answer', 'name', 'matched', 'match_score', 'summary', 'lists', 'matches'], 'the plain answer, then the canonical fields');
-  assert.ok(body.answer.endsWith(body.summary), 'the answer ends with the summary, word for word');
+  assert.ok(body.answer.includes(body.summary), 'the answer carries the summary, word for word');
   assert.match(body.answer, /^Match: "Katanga Germain" matches ".+" on the .+ \(score [\d.]+\)\./, 'the answer leads with the result per list');
   // Every field telegraph.yaml maps is still there.
   for (const key of ['label', 'confidence', 'is_match', 'notice', 'regimes', 'list_versions', 'screened_at']) assert.ok(key in body, key);
@@ -208,4 +208,14 @@ test('serves its own Telegraph config for the registry', async () => {
   const text = await res.text();
   assert.match(text, /^slug: counterproof-sanctions-screener$/m);
   assert.match(text, /^base_url: https:\/\/counterproof-screener\.vercel\.app$/m);
+});
+
+test('/verdict closes a clear answer with the list versions checked, and a US match with what it means', async () => {
+  const clear = (await getJson('/verdict?name=Zyxwvut%20Qponmlk')).body;
+  assert.equal(clear.label, 'CLEAR');
+  assert.match(clear.answer, /Lists checked: versions dated US [^;]+; a name screen only, not full due diligence\.$/);
+  const hit = (await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`)).body;
+  assert.equal(hit.label, 'BLOCK');
+  const consequence = 'US persons are generally prohibited from dealing with it.';
+  assert.equal(hit.answer.endsWith(consequence), hit.regimes.US === 'match', 'only a US match carries the US consequence');
 });

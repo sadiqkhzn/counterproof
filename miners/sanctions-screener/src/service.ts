@@ -89,6 +89,19 @@ function ignoredNote(ignored: OptionalField[]): string {
   return ` The ${list} given could not be read, so ${names.length === 1 ? 'it was' : 'they were'} not used.`;
 }
 
+// One closing sentence: a CLEAR says which list versions were checked and that a name screen is not full due
+// diligence; a confirmed US match states what an OFAC SDN designation means in practice.
+function answerTail(full: ScreenResponse, list_versions: Partial<Record<Regime, string>>): string {
+  if (full.label === 'CLEAR') {
+    const dated = (Object.keys(list_versions) as Regime[]).map((r) => `${r} ${list_versions[r]}`).join(', ');
+    return ` Lists checked: versions dated ${dated}; a name screen only, not full due diligence.`;
+  }
+  if (full.label === 'BLOCK' && full.regimes.US === 'match') {
+    return ' Under US sanctions, its property in US jurisdiction is blocked and US persons are generally prohibited from dealing with it.';
+  }
+  return '';
+}
+
 export class IncompleteListsError extends Error {
   readonly missing: Regime[];
   constructor(missing: Regime[]) {
@@ -165,7 +178,7 @@ export class ScreeningService {
     const matches = full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, score, verdict }));
     const line = perListLine(full, matches[0]);
     return {
-      answer: line ? `${line} ${full.summary}` : full.summary,
+      answer: (line ? `${line} ${full.summary}` : full.summary) + answerTail(full, list_versions),
       name: full.name,
       matched: full.matched,
       match_score: full.match_score,
