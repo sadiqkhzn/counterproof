@@ -1,0 +1,84 @@
+version: "1"
+kind: miner
+id: 0
+slug: counterproof-filing-monitor
+protocol: generic
+name: Counterproof SEC Filing Monitor
+description: >
+  Counts a company's SEC EDGAR filings of a given form type within a period, read live from the SEC's
+  public submissions API (data.sec.gov, no key). Parses the form, CIK or company name and the period
+  from the request. Returns the count, the matching filing titles newest first and their URLs.
+base_url: https://counterproof-filings.vercel.app
+auth:
+  type: none
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+docs:
+  website: https://counterproof-app.vercel.app
+  documentation: https://counterproof-filings.vercel.app/telegraph.yaml
+endpoints:
+  - path: /filings
+    external_path: /filings
+    method: GET
+    description: >
+      How many filings of a form a company made on SEC EDGAR in a period. USE THIS for
+      REGULATORY_FILING_MONITOR questions such as "How many Form 10-Q filings by Tesla, Inc.
+      (CIK 1318605) in calendar 2023 are on SEC EDGAR?".
+    intents: [REGULATORY_FILING_MONITOR_GENERAL]
+    params:
+      query:
+        required:
+          - name: entity
+            type: string
+            intents: ["*"]
+            description: "The company, with its CIK when given (e.g. Tesla, Inc. (CIK 1318605)); a ticker or exact registrant name also works. May include the form, e.g. Form 10-K filings by Apple Inc."
+          - name: period
+            type: string
+            intents: ["*"]
+            description: "The period searched by filing date: calendar 2023, Q3 2023, 2023-07, 2023-01-01 to 2023-06-30, or last 12 months."
+        optional:
+          - name: form
+            type: string
+            intents: ["*"]
+            description: "The SEC form type asked about, e.g. 10-K, 10-Q, 8-K. Leave out if the entity text already names it."
+intent_mapping:
+  REGULATORY_FILING_MONITOR_GENERAL:
+    endpoint: /filings
+    input:
+      entity:
+        from: entity
+        how: The company with its CIK exactly as the question gives it.
+      period:
+        from: period
+        how: The period exactly as the question gives it, e.g. calendar 2023.
+      form:
+        from: form
+        how: The form type named in the question, e.g. 10-Q.
+    output:
+      entity:
+        path: entity
+      filing_count:
+        path: filing_count
+        unit: filings
+      filings:
+        path: filings
+      urls:
+        path: urls
+semantics:
+  signal_mapping:
+    label_field: filing_count
+  supported_intents: [REGULATORY_FILING_MONITOR_GENERAL]
+input_schema:
+  type: object
+  required: [entity, period]
+  properties:
+    entity: { type: string, minLength: 1, maxLength: 256 }
+    period: { type: string, minLength: 1, maxLength: 256 }
+    form: { type: string, maxLength: 32 }
+output_schema:
+  type: object
+  properties:
+    entity: { type: string }
+    filing_count: { type: number, description: "Number of matching filings found" }
+    filings: { type: array, items: { type: string } }
+    urls: { type: array, items: { type: string } }

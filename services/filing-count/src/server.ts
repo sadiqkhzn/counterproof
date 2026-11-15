@@ -5,6 +5,9 @@ import { FilingCounter, FilingInputError } from './filings.ts';
 const TRUTH_SOURCE_YAML = (() => {
   try { return readFileSync(new URL('../truth-source.yaml', import.meta.url)); } catch { return null; }
 })();
+const MINER_YAML = (() => {
+  try { return readFileSync(new URL('../telegraph.yaml', import.meta.url)); } catch { return null; }
+})();
 
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -20,6 +23,11 @@ export function createHandler(counter: FilingCounter) {
     if (url.pathname === '/truth-source.yaml' && TRUTH_SOURCE_YAML) {
       res.writeHead(200, { 'Content-Type': 'text/yaml; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
       res.end(TRUTH_SOURCE_YAML);
+      return;
+    }
+    if (url.pathname === '/telegraph.yaml' && MINER_YAML) {
+      res.writeHead(200, { 'Content-Type': 'text/yaml; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+      res.end(MINER_YAML);
       return;
     }
     if (url.pathname === '/filings') {

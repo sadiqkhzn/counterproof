@@ -1,5 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "node",
-  "functions": { "server.ts": { "includeFiles": "truth-source.yaml" } }
+  "functions": {
+    "server.ts": {
+      "includeFiles": "{truth-source,telegraph}.yaml"
+    }
+  }
 }
