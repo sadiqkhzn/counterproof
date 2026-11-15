@@ -99,14 +99,11 @@ export class WeatherVerifier {
       throw new WeatherInputError('NO_READING', `the archive has no reading for ${geo.name} on ${date}`);
     }
     const condition = typeof code === 'number' ? (WMO[code] ?? 'unspecified') : 'unspecified';
-    const parts = [
-      tmax !== null ? `high ${tmax} °C` : null,
-      tmin !== null ? `low ${tmin} °C` : null,
-      prcp !== null ? `precipitation ${prcp} mm` : null,
-    ].filter(Boolean);
+    const temps = [tmax !== null ? `a high of ${tmax} °C` : null, tmin !== null ? `a low of ${tmin} °C` : null].filter(Boolean).join(' and ');
+    const extra = [condition !== 'unspecified' ? condition : null, prcp !== null ? `${prcp} mm of precipitation` : null].filter(Boolean).join(', ');
     const answer =
-      `Recorded weather for ${geo.name} on ${date}: ${parts.join(', ')}${condition !== 'unspecified' ? `, ${condition}` : ''}. ` +
-      `Source: Open-Meteo archive (ERA5 reanalysis), a daily observation record, not a forecast.`;
+      `On ${date}, ${geo.name} recorded ${temps || 'no temperature reading'}${extra ? `, with ${extra}` : ''}. ` +
+      `These are observed daily readings from the Open-Meteo historical archive (ERA5 reanalysis), not a forecast — compare them with the day's forecast to see whether it verified.`;
     return {
       location: geo.name,
       resolved: geo.name,

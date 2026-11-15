@@ -21,8 +21,8 @@ test('returns the recorded daily values, rounded, with a sourced answer', async 
   assert.equal(o.precipitation_mm, 0.7);
   assert.equal(o.condition, 'light drizzle');
   assert.equal(o.location, 'Lisbon, Lisbon District, Portugal');
-  assert.match(o.answer, /high 15.2 °C.*low 8.9 °C.*precipitation 0.7 mm.*light drizzle/);
-  assert.match(o.answer, /Open-Meteo archive/);
+  assert.match(o.answer, /a high of 15.2 °C and a low of 8.9 °C.*light drizzle.*0.7 mm of precipitation/);
+  assert.match(o.answer, /Open-Meteo historical archive.*not a forecast/);
 });
 
 test('missing location and unknown place are input errors', async () => {
