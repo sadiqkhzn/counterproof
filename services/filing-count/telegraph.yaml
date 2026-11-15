@@ -1,6 +1,6 @@
 version: "1"
 kind: miner
-id: 0
+id: 731003
 slug: counterproof-filing-monitor
 protocol: generic
 name: Counterproof SEC Filing Monitor
