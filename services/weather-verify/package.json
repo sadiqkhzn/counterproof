@@ -1,0 +1,10 @@
+{
+  "name": "counterproof-weather-verify",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Recorded weather for a place on a past date (Open-Meteo archive, no key). A miner for WEATHER_FORECAST_VERIFY.",
+  "type": "module",
+  "engines": { "node": "^22.18.0" },
+  "scripts": { "start": "node src/server.ts", "test": "node --test \"test/*.test.ts\"", "typecheck": "tsc --noEmit" },
+  "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.8.0" }
+}

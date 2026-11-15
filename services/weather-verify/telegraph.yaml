@@ -1,0 +1,91 @@
+version: "1"
+kind: miner
+id: 731004
+slug: counterproof-weather-verify
+protocol: generic
+name: Counterproof Weather Verify
+description: >
+  Reports the recorded weather for a place on a past date from the Open-Meteo archive (ERA5 reanalysis,
+  no key): the day's high and low temperature in Celsius, precipitation in millimetres and the dominant
+  condition, with the source named so a forecast can be checked against it.
+base_url: https://counterproof-weather.vercel.app
+auth:
+  type: none
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+docs:
+  website: https://counterproof-app.vercel.app
+  documentation: https://counterproof-weather.vercel.app/telegraph.yaml
+endpoints:
+  - path: /verify
+    external_path: /verify
+    method: GET
+    description: >
+      What the weather actually was at a place on a past date, to verify a forecast. USE THIS for
+      WEATHER_FORECAST_VERIFY questions like "Did the forecast for Lisbon on 2026-03-10 verify — what did
+      stations record?". Returns the recorded high/low temperature, precipitation and condition.
+    intents: [WEATHER_FORECAST_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "City or place name, e.g. Lisbon, Portugal."
+          - name: date
+            type: string
+            intents: ["*"]
+            description: "The past date to verify, as YYYY-MM-DD."
+intent_mapping:
+  WEATHER_FORECAST_VERIFY_GENERAL:
+    endpoint: /verify
+    input:
+      location:
+        from: location
+        how: The city or place name from the question.
+      date:
+        from: date
+        how: The past date from the question as YYYY-MM-DD.
+    output:
+      answer:
+        path: answer
+        how: "One sentence: the recorded high/low temperature, precipitation and condition for the place and date, with the source named."
+      location:
+        path: location
+      date:
+        path: date
+      temp_max_c:
+        path: temp_max_c
+        unit: degrees Celsius
+      temp_min_c:
+        path: temp_min_c
+        unit: degrees Celsius
+      precipitation_mm:
+        path: precipitation_mm
+        unit: mm
+      condition:
+        path: condition
+      source:
+        path: source
+semantics:
+  signal_mapping:
+    label_field: answer
+    reason_field: source
+  supported_intents: [WEATHER_FORECAST_VERIFY_GENERAL]
+input_schema:
+  type: object
+  required: [location, date]
+  properties:
+    location: { type: string, minLength: 1, maxLength: 120 }
+    date: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }
+output_schema:
+  type: object
+  properties:
+    answer: { type: string }
+    location: { type: string }
+    date: { type: string }
+    temp_max_c: { type: number, description: "Recorded high temperature, degrees Celsius" }
+    temp_min_c: { type: number, description: "Recorded low temperature, degrees Celsius" }
+    precipitation_mm: { type: number, description: "Recorded precipitation, millimetres" }
+    condition: { type: string }
+    source: { type: string }
