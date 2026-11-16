@@ -21,8 +21,10 @@ test('returns the recorded daily values, rounded, with a sourced answer', async 
   assert.equal(o.precipitation_mm, 0.7);
   assert.equal(o.condition, 'light drizzle');
   assert.equal(o.location, 'Lisbon, Lisbon District, Portugal');
-  assert.match(o.answer, /a high of 15.2 °C and a low of 8.9 °C.*light drizzle.*0.7 mm of precipitation/);
-  assert.match(o.answer, /Open-Meteo historical archive.*not a forecast/);
+  assert.match(o.answer, /observed temperatures spanned 8.9°C to 15.2°C under light drizzle/);
+  assert.match(o.answer, /precipitation came to 0.7 mm/);
+  assert.match(o.answer, /checked against the historical archive; they are not a forecast/);
+  assert.equal(o.source, 'Open-Meteo archive (ERA5 reanalysis)');
 });
 
 test('missing location and unknown place are input errors', async () => {
