@@ -129,7 +129,7 @@ export class UrlScanner {
   }
 
   // Live transport facts: resolves, TLS valid, redirect chain. Never follows into a different host silently.
-  private async transport(url: URL): Promise<Verdict['transport']> {
+  private async transport(url: URL): Promise<NonNullable<Verdict['transport']>> {
     try {
       const r = await this.fetchLike(url.toString(), { method: 'GET', redirect: 'manual', headers: { 'User-Agent': UA } });
       const loc = r.headers.get('location');
