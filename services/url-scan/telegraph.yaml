@@ -1,0 +1,55 @@
+version: "1"
+kind: miner
+id: 731006
+slug: counterproof-url-scan
+protocol: generic
+name: Counterproof URL Safety
+description: >
+  A calibrated URL safety verdict from several independent public threat sources: URLhaus malware URLs
+  (abuse.ch), the phishunt aggregated phishing feed (OpenPhish and PhishTank), the CERT Polska Warning List,
+  and live transport (DNS resolution, TLS validity, redirect chain). Unsafe only when a named source lists the
+  exact URL or host; safe only when absent from every source with valid transport and no cross-host redirect;
+  otherwise unknown. Every finding names its source; a clean result is not a guarantee.
+base_url: https://counterproof-url-scan.vercel.app
+auth:
+  type: none
+rate_limit_per_sec: 10
+cache_ttl_sec: 300
+docs:
+  website: https://counterproof-app.vercel.app
+  documentation: https://counterproof-url-scan.vercel.app/telegraph.yaml
+endpoints:
+  - path: /url-scan
+    external_path: /url-scan
+    method: GET
+    description: >
+      Assess one exact URL given as ?url=. Returns safe (true, false or null), a verdict, a risk score, a
+      summary, and the per-source findings with dates. USE THIS for URL_SCAN questions like "Is https://… safe?".
+    intents: [URL_SCAN_VERDICT]
+    params:
+      query:
+        required:
+          - name: url
+            type: string
+            intents: ["*"]
+            description: "The absolute http(s) URL to assess, exact case-sensitive path and query."
+intent_mapping:
+  URL_SCAN_VERDICT:
+    endpoint: /url-scan
+    input:
+      url:
+        from: url
+        how: The exact URL from the question, including scheme, path and query.
+    output:
+      safe: { path: safe }
+      verdict: { path: verdict }
+      risk: { path: risk }
+      summary: { path: summary }
+      sources: { path: sources }
+      as_of: { path: as_of }
+semantics:
+  signal_mapping:
+    label_field: verdict
+    reason_field: summary
+    confidence_field: risk
+  supported_intents: [URL_SCAN_VERDICT]

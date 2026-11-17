@@ -1,0 +1,10 @@
+{
+  "name": "counterproof-url-scan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-source URL safety verdict (URLhaus, phishunt, CERT Polska, live transport), strictly calibrated. A miner for URL_SCAN_VERDICT.",
+  "type": "module",
+  "engines": { "node": "^22.18.0" },
+  "scripts": { "start": "node src/server.ts", "test": "node --test \"test/*.test.ts\"", "typecheck": "tsc --noEmit" },
+  "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.8.0" }
+}
