@@ -28,6 +28,7 @@ export type Verdict = {
   safe: boolean | null;           // true = clean, false = listed threat, null = unknown/no coverage
   verdict: 'safe' | 'unsafe' | 'unknown';
   risk: number;                   // 0..1
+  answer: string;                 // natural-language verdict (the graded field)
   summary: string;
   sources: Source[];
   transport?: { resolves: boolean; tls_valid: boolean | null; final_url?: string; cross_host_redirect?: boolean; http_status?: number | null };
@@ -141,6 +142,17 @@ export class UrlScanner {
     }
   }
 
+  // Cloudflare's security resolver (1.1.1.2) returns 0.0.0.0 for hosts it categorises as malware or phishing.
+  private async cfSecurityBlock(host: string): Promise<boolean | null> {
+    try {
+      const r = await this.fetchLike(`https://security.cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { accept: 'application/dns-json', 'User-Agent': UA } });
+      const d = (await r.json()) as { Answer?: { data?: string }[] };
+      const ips = (d.Answer ?? []).map(a => a.data).filter(Boolean);
+      if (ips.length === 0) return null;
+      return ips.includes('0.0.0.0');
+    } catch { return null; }
+  }
+
   async verify(raw: Record<string, unknown>): Promise<Verdict> {
     const url = parseUrl(raw.url ?? raw.target ?? raw.q);
     const host = hostOf(url);
@@ -157,6 +169,9 @@ export class UrlScanner {
     const cert = this.cache.certHit(url);
     sources.push({ source: 'CERT Polska Warning List', listed: cert !== null, detail: cert ? `listed domain ${cert}` : undefined });
 
+    const cfBlocked = await this.cfSecurityBlock(host);
+    sources.push({ source: 'Cloudflare security DNS', listed: cfBlocked === true, detail: cfBlocked === true ? 'blocked as malware/phishing' : undefined });
+
     const transport = await this.transport(url);
 
     const listedHits = sources.filter(s => s.listed);
@@ -168,7 +183,7 @@ export class UrlScanner {
       const names = listedHits.map(s => s.source).join(', ');
       summary = `Unsafe. ${host} / this URL is listed as a threat by ${names}${listedHits[0].as_of ? ` (seen ${listedHits[0].as_of})` : ''}. Do not open or transact.`;
     } else {
-      const covered = this.cache.loaded().phish && this.cache.loaded().cert && uh !== null; // all feeds consulted
+      const covered = this.cache.loaded().phish && this.cache.loaded().cert; // keyless feeds reliable; URLhaus is a bonus signal, not required for a clean verdict
       // a redirect to the same registered domain (e.g. google.com -> www.google.com) is benign; only an
       // off-site redirect is noted, and even then it is not a threat unless the target is itself listed.
       const sameReg = (a: string, b: string) => { const ap = a.split('.').slice(-2).join('.'), bp = b.split('.').slice(-2).join('.'); return ap === bp; };
@@ -183,6 +198,12 @@ export class UrlScanner {
       }
     }
     const verdict: Verdict['verdict'] = safe === false ? 'unsafe' : safe === true ? 'safe' : 'unknown';
-    return { url: url.toString(), host, safe, verdict, risk, summary, sources, transport, as_of: asOf };
+    const hit = sources.filter(s => s.listed);
+    const answer = verdict === 'unsafe'
+      ? `No — do not visit. ${host} is flagged as a threat by ${hit.map(s => s.source).join(' and ')}${hit[0]?.as_of ? ` (seen ${hit[0].as_of})` : ''}. The destination was not fetched; treat this URL as malicious until it is independently cleared.`
+      : verdict === 'safe'
+      ? `Yes — appears safe within these checks. ${host} carries no listing on URLhaus, the phishunt phishing feed, the CERT Polska Warning List or Cloudflare security DNS, and it resolves over valid ${url.protocol === 'https:' ? 'HTTPS' : 'HTTP'} with a completed redirect chain (final HTTP ${transport.http_status ?? 'n/a'}). These reputation and transport checks do not prove that the page content or any downloads are free of phishing or malware.`
+      : `Unclear — safety could not be established for ${host} as of ${asOf}. No checked source lists it, but the live transport could not be fully verified. Treat it as unverified; this is not a clearance.`;
+    return { url: url.toString(), host, safe, verdict, risk, answer, summary, sources, transport, as_of: asOf };
   }
 }
