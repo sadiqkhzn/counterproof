@@ -67,6 +67,9 @@ intent_mapping:
         path: condition
       source:
         path: source
+      checked_at:
+        path: checked_at
+        how: "When the reading was computed and checked against the archive (ISO 8601)."
 semantics:
   signal_mapping:
     label_field: answer

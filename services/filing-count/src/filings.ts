@@ -15,6 +15,7 @@ export class FilingInputError extends Error {
 export type FilingQuery = { cik: number | null; name: string | null; form: string | null; from: string; to: string; period: string };
 
 export type FilingCount = {
+  answer: string;
   entity: string;
   company: string;
   cik: string;
@@ -228,7 +229,10 @@ export class FilingCounter {
       }
     }
     const sorted = [...rows.values()].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const formLabel = q.form ? q.form : 'total';
+    const answer = `${company} filed ${sorted.length} ${formLabel} ${sorted.length === 1 ? 'filing' : 'filings'} in ${q.period}, per SEC EDGAR.`;
     return {
+      answer,
       entity: clean(raw.entity ?? raw.company ?? raw.name) || company,
       company,
       cik: String(cik),

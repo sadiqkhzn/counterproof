@@ -55,6 +55,9 @@ intent_mapping:
         from: form
         how: The form type named in the question, e.g. 10-Q.
     output:
+      answer:
+        path: answer
+        how: "One sentence: the company, how many filings of the form in the period, and the source (SEC EDGAR)."
       entity:
         path: entity
       filing_count:
@@ -66,7 +69,8 @@ intent_mapping:
         path: urls
 semantics:
   signal_mapping:
-    label_field: filing_count
+    label_field: answer
+    reason_field: source
   supported_intents: [REGULATORY_FILING_MONITOR_GENERAL]
 input_schema:
   type: object

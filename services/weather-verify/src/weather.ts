@@ -22,6 +22,7 @@ export type Observation = {
   condition: string;
   source: string;
   answer: string;
+  checked_at: string;
 };
 
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -119,6 +120,7 @@ export class WeatherVerifier {
       condition,
       source: 'Open-Meteo archive (ERA5 reanalysis)',
       answer,
+      checked_at: this.now().toISOString(),
     };
   }
 }

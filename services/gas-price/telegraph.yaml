@@ -1,0 +1,31 @@
+schema_version: 1
+slug: counterproof-gas-price
+name: Counterproof Gas Price
+description: Current recommended gas price for a named EVM chain (gwei + wei, base fees, priority-fee percentiles) from keyless public JSON-RPC.
+base_url: https://counterproof-gas.vercel.app
+endpoints:
+  - path: /gas
+    external_path: /gas
+    description: Current recommended gas price. Supports ethereum, base, arbitrum, optimism, polygon, sepolia, base-sepolia. Use the chain parameter.
+    intents: [GAS_PRICE_GENERAL]
+    input:
+      required: [chain]
+      properties:
+        chain: { type: string, description: EVM chain name }
+    output:
+      answer: { path: answer, how: "One sentence: the chain's recommended gas price in gwei with base/priority fees and the source." }
+      chain: { path: chain }
+      gas_price_gwei: { path: gas_price_gwei, unit: gwei }
+      gas_price_wei: { path: gas_price_wei, unit: wei }
+      base_fee_gwei: { path: base_fee_gwei, unit: gwei }
+      next_base_fee_gwei: { path: next_base_fee_gwei, unit: gwei }
+      priority_fee_gwei: { path: priority_fee_gwei }
+      checked_at: { path: checked_at }
+      source: { path: source }
+intent_mapping:
+  GAS_PRICE_GENERAL:
+    endpoint: /gas
+    params: { chain: { from: chain } }
+semantics:
+  signal_mapping: { label_field: answer, reason_field: source }
+  supported_intents: [GAS_PRICE_GENERAL]
