@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { BlobListFiles } from './blob.ts';
 import { cronAuthorized, listsChanged, ReloadSchedule } from './cron.ts';
 import { createHandler, errorCode, requestPath, responseDigest, send } from './http.ts';
@@ -7,7 +8,9 @@ import { describeRequest, redisWriter, RequestLog } from './requestlog.ts';
 import { ListStore } from './sources.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
-const DATA_DIR = process.env.DATA_DIR ?? 'data';
+// Resolve relative to this module (like telegraph.yaml), not cwd: on Vercel the function's cwd is not the
+// project root, so a cwd-relative 'data' is ENOENT. src/ -> ../data is the bundled snapshot dir.
+const DATA_DIR = process.env.DATA_DIR ?? fileURLToPath(new URL('../data', import.meta.url));
 const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 6);
 const RETRY_MINUTES = Number(process.env.RETRY_MINUTES ?? 10);
 const RELOAD_CHECK_MINUTES = Number(process.env.RELOAD_CHECK_MINUTES ?? 10);
