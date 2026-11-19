@@ -1,0 +1,32 @@
+schema_version: 1
+slug: counterproof-tx-lookup
+name: Counterproof Transaction Lookup
+description: Read a transaction by hash on a named EVM chain (status, from/to, value, block, gas) from keyless public JSON-RPC.
+base_url: https://counterproof-tx.vercel.app
+endpoints:
+  - path: /tx
+    external_path: /tx
+    description: Read a transaction by hash. Supports ethereum, base, arbitrum, optimism, polygon, sepolia, base-sepolia.
+    intents: [ONCHAIN_TX_LOOKUP_GENERAL]
+    input:
+      required: [hash]
+      properties: { hash: { type: string }, chain: { type: string } }
+    output:
+      answer: { path: answer, how: "One sentence: the tx status, value, from/to, block and gas, with the source." }
+      hash: { path: hash }
+      chain: { path: chain }
+      status: { path: status }
+      from: { path: from }
+      to: { path: to }
+      value_wei: { path: value_wei, unit: wei }
+      value_eth: { path: value_eth }
+      block_number: { path: block_number }
+      gas_used: { path: gas_used }
+      effective_gas_price_gwei: { path: effective_gas_price_gwei, unit: gwei }
+      checked_at: { path: checked_at }
+      source: { path: source }
+intent_mapping:
+  ONCHAIN_TX_LOOKUP_GENERAL: { endpoint: /tx, params: { hash: { from: hash }, chain: { from: chain } } }
+semantics:
+  signal_mapping: { label_field: answer, reason_field: source }
+  supported_intents: [ONCHAIN_TX_LOOKUP_GENERAL]
