@@ -1,0 +1,23 @@
+schema_version: 1
+slug: counterproof-wallet-balance
+name: Counterproof Wallet Balance
+description: Native-token balance of an EVM address on a named chain (wei + native), from keyless public JSON-RPC.
+base_url: https://counterproof-balance.vercel.app
+endpoints:
+  - path: /balance
+    external_path: /balance
+    description: Native balance of an address. Supports ethereum, base, arbitrum, optimism, polygon, sepolia, base-sepolia.
+    intents: [WALLET_BALANCE_CHECK_GENERAL]
+    input: { required: [address], properties: { address: { type: string }, chain: { type: string } } }
+    output:
+      answer: { path: answer, how: "One sentence: the address's native balance on the chain, with the source." }
+      address: { path: address }
+      chain: { path: chain }
+      balance_wei: { path: balance_wei, unit: wei }
+      balance_native: { path: balance_native }
+      block_number: { path: block_number }
+      checked_at: { path: checked_at }
+      source: { path: source }
+intent_mapping:
+  WALLET_BALANCE_CHECK_GENERAL: { endpoint: /balance, params: { address: { from: address }, chain: { from: chain } } }
+semantics: { signal_mapping: { label_field: answer, reason_field: source }, supported_intents: [WALLET_BALANCE_CHECK_GENERAL] }
