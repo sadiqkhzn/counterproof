@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "node",
   "functions": {
-    "server.ts": {
+    "src/server.ts": {
       "includeFiles": "{telegraph.yaml,data/*/*}"
     }
   },
