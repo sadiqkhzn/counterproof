@@ -11,6 +11,16 @@ const PORT = Number(process.env.PORT ?? 8080);
 // Resolve relative to this module (like telegraph.yaml), not cwd: on Vercel the function's cwd is not the
 // project root, so a cwd-relative 'data' is ENOENT. src/ -> ../data is the bundled snapshot dir.
 const DATA_DIR = process.env.DATA_DIR ?? fileURLToPath(new URL('../data', import.meta.url));
+
+// The snapshot reads in sources.ts build their paths at runtime, so Vercel's file tracer cannot see them and
+// would not bundle the data/ files (includeFiles alone proved unreliable here). These static new URL() references
+// are what the tracer follows — they force the 8 parsed-snapshot files into the function bundle. Runtime no-op.
+void [
+  new URL('../data/US/meta.json', import.meta.url), new URL('../data/US/entries.json.gz', import.meta.url),
+  new URL('../data/EU/meta.json', import.meta.url), new URL('../data/EU/entries.json.gz', import.meta.url),
+  new URL('../data/UN/meta.json', import.meta.url), new URL('../data/UN/entries.json.gz', import.meta.url),
+  new URL('../data/UK/meta.json', import.meta.url), new URL('../data/UK/entries.json.gz', import.meta.url),
+];
 const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 6);
 const RETRY_MINUTES = Number(process.env.RETRY_MINUTES ?? 10);
 const RELOAD_CHECK_MINUTES = Number(process.env.RELOAD_CHECK_MINUTES ?? 10);
