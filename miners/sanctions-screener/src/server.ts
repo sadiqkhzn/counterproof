@@ -15,7 +15,9 @@ const RELOAD_CHECK_MINUTES = Number(process.env.RELOAD_CHECK_MINUTES ?? 10);
 // On Vercel there is no disk that outlives a request and no timer runs between requests: the lists live in Blob,
 // requests only read the saved copies, and a daily cron request (vercel.json) downloads new ones.
 const ON_VERCEL = process.env.VERCEL === '1';
-const files = BlobListFiles.configured() ? new BlobListFiles() : undefined;
+// Blob is opt-in: its quota locked out (Nov 2026), so by default serve the parsed snapshots bundled in data/
+// (loaded by LocalListFiles). Set SCREENER_USE_BLOB=1 to restore Blob once the quota resets.
+const files = process.env.SCREENER_USE_BLOB === '1' && BlobListFiles.configured() ? new BlobListFiles() : undefined;
 
 // Snapshots older than the refresh interval are re-downloaded; the lists publish at most a few times a day.
 const store = new ListStore({ dataDir: DATA_DIR, files, maxAgeMs: ON_VERCEL ? Number.POSITIVE_INFINITY : REFRESH_HOURS * 60 * 60 * 1000 });

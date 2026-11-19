@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "node",
-  "functions": { "server.ts": { "includeFiles": "telegraph.yaml" } },
+  "functions": { "server.ts": { "includeFiles": "{telegraph.yaml,data/**/meta.json,data/**/entries.json.gz}" } },
   "crons": [{ "path": "/cron/refresh", "schedule": "0 6 * * *" }]
 }

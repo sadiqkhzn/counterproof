@@ -1,0 +1,10 @@
+{
+  "regime": "EU",
+  "fetchedAt": "2026-11-12T13:35:43.193Z",
+  "publishedAt": "2026-10-23",
+  "sha256": "22b52ee658d4935ba87e0073d716c4cee0a9f045086e43525e4b5a69a6bcf88d",
+  "sourceUrls": [
+    "https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw"
+  ],
+  "entryCount": 6269
+}

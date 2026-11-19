@@ -1,0 +1,15 @@
+{
+  "regime": "US",
+  "fetchedAt": "2026-11-12T13:35:43.193Z",
+  "publishedAt": "2026-11-09T19:36:18.000Z",
+  "sha256": "2bb9095e17548c24624cad567389cb7842d53cd52835bf1b84a98bb78204b0bd",
+  "sourceUrls": [
+    "https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/sdn.csv",
+    "https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/alt.csv",
+    "https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/sdn_comments.csv",
+    "https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/cons_prim.csv",
+    "https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/cons_alt.csv",
+    "https://sanctionslistservice.ofac.treas.gov/api/publicationpreview/exports/cons_comments.csv"
+  ],
+  "entryCount": 20049
+}

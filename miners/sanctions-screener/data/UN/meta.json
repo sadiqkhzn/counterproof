@@ -1,0 +1,10 @@
+{
+  "regime": "UN",
+  "fetchedAt": "2026-11-12T13:35:43.193Z",
+  "publishedAt": "2026-11-12T00:00:04.690Z",
+  "sha256": "e2ceb248a42fb4a813a4526baf7a72697131c31cac1005357cc18d54aef493b7",
+  "sourceUrls": [
+    "https://scsanctions.un.org/resources/xml/en/consolidated.xml"
+  ],
+  "entryCount": 1007
+}
