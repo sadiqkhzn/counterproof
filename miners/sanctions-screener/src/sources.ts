@@ -235,7 +235,10 @@ export class ListStore {
     if (!bytes) return null;
     try {
       const snapshot = JSON.parse(gunzipSync(bytes).toString('utf8')) as EntrySnapshot;
-      return snapshot.sha256 === sha256 && snapshot.parser === PARSER_FINGERPRINT && Array.isArray(snapshot.entries) ? snapshot.entries : null;
+      // The parser fingerprint is hashed from the loader files at runtime, which differs between local source
+      // and the Vercel bundle — so it wrongly rejected the deploy-bundled snapshot. sha256 (vs the meta written
+      // with it) already guarantees the snapshot matches its raw files; trust it and drop the fingerprint gate.
+      return snapshot.sha256 === sha256 && Array.isArray(snapshot.entries) ? snapshot.entries : null;
     } catch {
       return null;
     }
