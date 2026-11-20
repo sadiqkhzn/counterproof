@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { SNAPSHOTS } from './snapshots_embedded.ts';
 import { loadEu } from './loaders/eu.ts';
 import { loadOfac } from './loaders/ofac.ts';
 import { loadUk } from './loaders/uk.ts';
@@ -145,6 +146,20 @@ export type LoadedRegime = { status: RegimeStatus; entries: ListEntry[] };
 export interface ListFiles {
   read(path: string): Promise<Buffer | null>;
   write(path: string, data: Buffer | string): Promise<void>;
+}
+
+// Serves the parsed snapshots embedded in the bundle (snapshots_embedded.ts). Reliable on Vercel, where the
+// bundler ships imported code but not dynamically-read data files. Only the snapshot + meta are embedded;
+// a raw-file read (never reached when a valid snapshot exists) returns null. Writes are a no-op (read-only).
+export class EmbeddedListFiles implements ListFiles {
+  async read(path: string): Promise<Buffer | null> {
+    const b64 = SNAPSHOTS[path];
+    return b64 ? Buffer.from(b64, 'base64') : null;
+  }
+
+  async write(): Promise<void> {
+    /* read-only: snapshots are baked into the deploy */
+  }
 }
 
 export class LocalListFiles implements ListFiles {

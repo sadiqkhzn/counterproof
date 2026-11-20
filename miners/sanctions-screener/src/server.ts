@@ -5,7 +5,7 @@ import { cronAuthorized, listsChanged, ReloadSchedule } from './cron.ts';
 import { createHandler, errorCode, requestPath, responseDigest, send } from './http.ts';
 import { ServiceHolder } from './refresh.ts';
 import { describeRequest, redisWriter, RequestLog } from './requestlog.ts';
-import { ListStore } from './sources.ts';
+import { EmbeddedListFiles, ListStore } from './sources.ts';
 
 const PORT = Number(process.env.PORT ?? 8080);
 // Resolve relative to this module (like telegraph.yaml), not cwd: on Vercel the function's cwd is not the
@@ -30,7 +30,13 @@ const RELOAD_CHECK_MINUTES = Number(process.env.RELOAD_CHECK_MINUTES ?? 10);
 const ON_VERCEL = process.env.VERCEL === '1';
 // Blob is opt-in: its quota locked out (Nov 2026), so by default serve the parsed snapshots bundled in data/
 // (loaded by LocalListFiles). Set SCREENER_USE_BLOB=1 to restore Blob once the quota resets.
-const files = process.env.SCREENER_USE_BLOB === '1' && BlobListFiles.configured() ? new BlobListFiles() : undefined;
+// On Vercel, serve the snapshots embedded in the bundle (reliable — imported code is always shipped; dynamically
+// read data/ files are not). Blob is opt-in (quota locked out). Locally, undefined -> LocalListFiles reads data/.
+const files = process.env.SCREENER_USE_BLOB === '1' && BlobListFiles.configured()
+  ? new BlobListFiles()
+  : ON_VERCEL
+    ? new EmbeddedListFiles()
+    : undefined;
 
 // Snapshots older than the refresh interval are re-downloaded; the lists publish at most a few times a day.
 const store = new ListStore({ dataDir: DATA_DIR, files, maxAgeMs: ON_VERCEL ? Number.POSITIVE_INFINITY : REFRESH_HOURS * 60 * 60 * 1000 });
