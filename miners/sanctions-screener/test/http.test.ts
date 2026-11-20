@@ -71,8 +71,8 @@ test('GET /verdict answers in a short form with the canonical fields first', asy
   const { status: code, body } = await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`);
   assert.equal(code, 200);
   assert.deepEqual(Object.keys(body).slice(0, 7), ['answer', 'name', 'matched', 'match_score', 'summary', 'lists', 'matches'], 'the plain answer, then the canonical fields');
-  assert.ok(body.answer.includes(body.summary), 'the answer carries the summary, word for word');
-  assert.match(body.answer, /^Match: "Katanga Germain" matches ".+" on the .+ \(score [\d.]+\)\./, 'the answer leads with the result per list');
+  // The scored answer is one concise rewarded verdict: word, subject vs listed name and list(s), then the action.
+  assert.match(body.answer, /^Listed\. Katanga Germain matches ".+" on the .+\. Block the transaction and check the official notice\.$/, 'the answer is the rewarded one-line verdict with an action');
   // Every field telegraph.yaml maps is still there.
   for (const key of ['label', 'confidence', 'is_match', 'notice', 'regimes', 'list_versions', 'screened_at']) assert.ok(key in body, key);
   assert.equal(body.name, 'Katanga Germain');
@@ -108,7 +108,7 @@ test('/verdict reports a clear result and a missing name the same way as /screen
   current = new ScreeningService(entries, REGIMES.map(status));
   const clear = (await getJson('/verdict?name=Zyxwvut%20Qponmlk')).body;
   assert.deepEqual([clear.matched, clear.label, clear.match_score, clear.matches, clear.notice], [false, 'CLEAR', 0, [], null]);
-  assert.ok(clear.answer.startsWith('No match for "Zyxwvut Qponmlk" on the US OFAC SDN list, UN Security Council list, EU consolidated list or UK sanctions list. '), clear.answer);
+  assert.equal(clear.answer, 'Clear. Zyxwvut Qponmlk does not appear on the OFAC, UN, EU or UK sanctions lists. This covers the lists as published, not ownership or adverse media.');
   assert.equal((await getJson('/verdict')).body.error.code, 'MISSING_INPUT');
   assert.equal((await getJson('/screen?q=x&type=company')).status, 400, '/screen stays strict');
   const post = await getJson('/verdict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Katanga Germain', dob: '1978-04-28' }) });
@@ -214,12 +214,13 @@ test('serves its own Telegraph config for the registry', async () => {
   assert.match(text, /^base_url: https:\/\/counterproof-screener\.vercel\.app$/m);
 });
 
-test('/verdict closes a clear answer with the list versions checked, and a US match with what it means', async () => {
+test('/verdict gives a concise rewarded answer: a clear statement, and a hit with the action to take', async () => {
   const clear = (await getJson('/verdict?name=Zyxwvut%20Qponmlk')).body;
   assert.equal(clear.label, 'CLEAR');
-  assert.match(clear.answer, /Lists checked: versions dated US [^;]+; a name screen only, not full due diligence\.$/);
+  // A clear result is stated plainly and scoped to the published lists — no appended metadata.
+  assert.match(clear.answer, /^Clear\. Zyxwvut Qponmlk does not appear on the OFAC, UN, EU or UK sanctions lists\./);
+  assert.ok(clear.answer.endsWith('not ownership or adverse media.'));
   const hit = (await getJson(`/verdict?name=${encodeURIComponent('Katanga Germain')}&dob=1978-04-28`)).body;
   assert.equal(hit.label, 'BLOCK');
-  const consequence = 'US persons are generally prohibited from dealing with it.';
-  assert.equal(hit.answer.endsWith(consequence), hit.regimes.US === 'match', 'only a US match carries the US consequence');
+  assert.ok(hit.answer.endsWith('Block the transaction and check the official notice.'), 'a hit ends with the action to take');
 });

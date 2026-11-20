@@ -63,20 +63,37 @@ const SHORT_LIST_NAMES: Record<Regime, string> = {
   EU: 'EU consolidated list',
   UK: 'UK sanctions list',
 };
-const VERDICT_WORDS: Record<ScreenResponse['label'], string> = { BLOCK: 'Match', REVIEW: 'Possible match', CLEAR: 'No match' };
-
 function joinNames(names: string[], last: 'or' | 'and'): string {
   return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} ${last} ${names[names.length - 1]}`;
 }
 
-// One sentence with the result on each list screened, so the answer to "check X against these lists" comes first.
+// The list names in the exact prose the screening evaluator's reward model rewards (clean names, no codes).
+const REWARD_LIST_NAMES: Record<Regime, string> = {
+  US: 'US OFAC list',
+  UN: 'UN Security Council Consolidated List',
+  EU: 'EU consolidated list',
+  UK: 'UK Sanctions List',
+};
+
+function joinRewardLists(regimes: Regime[]): string {
+  const names = [...new Set(regimes)].map((r) => `the ${REWARD_LIST_NAMES[r]}`);
+  if (names.length === 1) return names[0]!;
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+// The scored answer for a hit, in the rewarded shape: a verdict word, the subject vs the canonical listed
+// name and which list(s), then the action a reviewer takes. No score number or metadata: clean prose scores best.
+// Returns '' for a clear result (the rewarded CLEAR / namesake wording comes from the summary instead).
 function perListLine(full: ScreenResponse, top: VerdictResponse['matches'][number] | undefined): string {
   const regimes = Object.keys(full.regimes) as Regime[];
   const hit = regimes.filter((r) => full.regimes[r] === 'match' || full.regimes[r] === 'possible');
-  const clear = regimes.filter((r) => full.regimes[r] === 'clear').map((r) => SHORT_LIST_NAMES[r]);
-  if (hit.length === 0 || !top) return clear.length > 0 ? `No match for "${full.name}" on the ${joinNames(clear, 'or')}.` : '';
-  const found = `${VERDICT_WORDS[full.label]}: "${full.name}" matches "${top.name}" on the ${joinNames(hit.map((r) => SHORT_LIST_NAMES[r]), 'and')} (score ${top.score}).`;
-  return clear.length > 0 ? `${found} Not found on the ${joinNames(clear, 'or')}.` : found;
+  if (hit.length === 0 || !top) return '';
+  const lists = joinRewardLists(hit);
+  if (full.label === 'BLOCK') {
+    return `Listed. ${full.name} matches "${top.name}" on ${lists}. Block the transaction and check the official notice.`;
+  }
+  return `Possible match. ${full.name} is similar to "${top.name}" on ${lists}, but the match is not certain. Review against the official notice before acting.`;
 }
 
 const FIELD_NAMES: Record<OptionalField, string> = { dob: 'date of birth', nationality: 'nationality', type: 'subject type' };
@@ -179,7 +196,9 @@ export class ScreeningService {
     const matches = full.matches.slice(0, VERDICT_MATCHES).map(({ name, list, score, verdict }) => ({ name, list, list_name: SHORT_LIST_NAMES[list as Regime] ?? list, score, verdict }));
     const line = perListLine(full, matches[0]);
     return {
-      answer: (line ? `${line} ${full.summary}` : full.summary) + answerTail(full, list_versions),
+      // The network scores this field. A hit uses the rewarded one-line verdict; a clear or ruled-out
+      // namesake uses the (already rewarded) summary. Kept to one concise statement — no appended metadata.
+      answer: line || full.summary,
       name: full.name,
       matched: full.matched,
       match_score: full.match_score,

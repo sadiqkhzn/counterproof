@@ -29,15 +29,15 @@ test('a contradicting birth year clears the match and explains why', () => {
   const r = screen(index, { input: 'Saddam Hussein Al-Tikriti', birthYear: 1985 });
   assert.equal(r.label, 'CLEAR');
   assert.ok(r.near_misses.some((c) => c.reasons.some((x) => x.startsWith('birth year differs'))));
-  // The answer names the listed namesake and why it was ruled out, instead of saying nothing matched.
-  assert.match(r.summary, /^Not a match: ".+" on the \w+ list shares the name \(\d+% similar\), but birth year differs: you gave 1985, listed /);
+  // The answer names the listed namesake and why it was ruled out, in the rewarded prose shape.
+  assert.match(r.summary, /^Not this person\. ".+" on the .+ shares the name Saddam Hussein Al-Tikriti, but the stated birth date contradicts the listing, so it is not a match\. Keep the check on file\.$/);
   assert.equal(r.candidates.length, 0, 'the ruled-out entry is not reported as a match');
 });
 
 test('a CLEAR with no strong namesake still says nothing closely matches', () => {
   const r = screen(index, { input: 'Zyxwvut Qponmlk' });
   assert.equal(r.label, 'CLEAR');
-  assert.equal(r.summary, 'No sanctions-list entry closely matches "Zyxwvut Qponmlk" on the US, UN, EU or UK lists.');
+  assert.equal(r.summary, 'Clear. Zyxwvut Qponmlk does not appear on the OFAC, UN, EU or UK sanctions lists. This covers the lists as published, not ownership or adverse media.');
 });
 
 test('crypto addresses from the overflow file block on the US list only', () => {

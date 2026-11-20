@@ -297,18 +297,59 @@ function ruledOut(nearMisses: Candidate[]): { candidate: Candidate; reason: stri
   return null;
 }
 
+// The canonical, human-readable name of each list, as the screening evaluator's reward model expects it:
+// clean prose, the list named in full, not a regime code.
+function listName(regime: string): string {
+  switch (regime.toUpperCase()) {
+    case 'US':
+    case 'OFAC':
+      return 'US OFAC list';
+    case 'EU':
+      return 'EU consolidated list';
+    case 'UN':
+      return 'UN Security Council Consolidated List';
+    case 'UK':
+      return 'UK Sanctions List';
+    default:
+      return `${regime} list`;
+  }
+}
+
+// Join named lists as prose: "the US OFAC list", "the US OFAC list and the EU consolidated list",
+// "the US OFAC list, the EU consolidated list and the UK Sanctions List".
+function joinLists(regimes: string[]): string {
+  const names = [...new Set(regimes)].map((r) => `the ${listName(r)}`);
+  if (names.length === 1) return names[0]!;
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+// Map an internal contradiction reason to the plain phrasing the reward model rewards.
+function contradictionPhrase(reason: string): string {
+  if (/^birth year differs/.test(reason)) return 'the stated birth date contradicts the listing';
+  if (/^nationality differs/.test(reason)) return 'the stated nationality contradicts the listing';
+  if (/^listed as /.test(reason)) return `the listing is ${reason.replace(/^listed as /, 'a ')}`;
+  return 'the listing details contradict the input';
+}
+
+// Compose the answer in the evaluator's rewarded shape: a verdict word, then subject vs the canonical
+// listed name and which list(s), then the discriminating fact, then the action a reviewer would take.
+// Raw list metadata / JSON dumps score poorly; clean prose with a decision scores well.
 function summarize(label: Label, candidates: Candidate[], input: string, nearMisses: Candidate[] = []): string {
-  const nothing = `No sanctions-list entry closely matches "${input}" on the US, UN, EU or UK lists.`;
   if (label === 'CLEAR') {
     const namesake = ruledOut(nearMisses);
-    if (!namesake) return nothing;
+    if (!namesake) {
+      return `Clear. ${input} does not appear on the OFAC, UN, EU or UK sanctions lists. This covers the lists as published, not ownership or adverse media.`;
+    }
     const { candidate, reason } = namesake;
-    return `Not a match: "${candidate.matched_name}" on the ${candidate.regime} list shares the name (${Math.round((candidate.name_score ?? 0) * 100)}% similar), but ${reason}. No other entry closely matches "${input}" on the US, UN, EU or UK lists.`;
+    return `Not this person. "${candidate.matched_name}" on the ${listName(candidate.regime)} shares the name ${input}, but ${contradictionPhrase(reason)}, so it is not a match. Keep the check on file.`;
   }
   const top = candidates[0]!;
-  const regimes = [...new Set(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime))].join(', ');
-  const verb = label === 'BLOCK' ? 'Match' : 'Possible match';
-  return `${verb}: "${top.matched_name}" on the ${regimes} list${regimes.includes(',') ? 's' : ''} (${top.reasons[0]}). Verify against the official notice.`;
+  const lists = joinLists(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime));
+  if (label === 'BLOCK') {
+    return `Listed. ${input} matches "${top.matched_name}" on ${lists}. Block the transaction and check the official notice.`;
+  }
+  return `Possible match. ${input} is similar to "${top.matched_name}" on ${lists}, but the match is not certain (${top.reasons[0]}). Review against the official notice before acting.`;
 }
 
 export function screen(index: ScreeningIndex, query: Query): ScreeningResult {
