@@ -24,6 +24,7 @@ export type FilingCount = {
   from: string;
   to: string;
   filing_count: number;
+  confidence: number;
   filings: string[];
   urls: string[];
   source: string;
@@ -241,6 +242,9 @@ export class FilingCounter {
       from: q.from,
       to: q.to,
       filing_count: sorted.length,
+      // An exact count read live from the authoritative SEC EDGAR submissions API. The scored signal for this
+      // deterministic intent needs a confidence alongside the count, as the ranked filing miners provide.
+      confidence: 0.9,
       filings: sorted.map((r) => r.title),
       urls: sorted.map((r) => r.url),
       source: 'SEC EDGAR submissions API (data.sec.gov)',

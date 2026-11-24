@@ -63,6 +63,8 @@ intent_mapping:
       filing_count:
         path: filing_count
         unit: filings
+      confidence:
+        path: confidence
       filings:
         path: filings
       urls:
@@ -71,6 +73,7 @@ semantics:
   signal_mapping:
     label_field: answer
     reason_field: source
+    confidence_field: confidence
   supported_intents: [REGULATORY_FILING_MONITOR_GENERAL]
 input_schema:
   type: object
@@ -84,5 +87,6 @@ output_schema:
   properties:
     entity: { type: string }
     filing_count: { type: number, description: "Number of matching filings found" }
+    confidence: { type: number, description: "Confidence in the count, 0 to 1" }
     filings: { type: array, items: { type: string } }
     urls: { type: array, items: { type: string } }
