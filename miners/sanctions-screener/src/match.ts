@@ -181,7 +181,7 @@ function scoreName(match: IndexedName, nameScore: number, query: Query): Candida
     !entry.restrictedOnly &&
     match.strength !== 'weak' && score >= THRESHOLDS.block && nameScore >= THRESHOLDS.block && (corroborated || nonPerson);
   if (score >= THRESHOLDS.block && !canBlock && entry.subjectType === 'individual') {
-    reasons.push('strong name match but no date of birth or nationality to confirm: review, do not block');
+    reasons.push(NEEDS_IDENTIFIER_REASON);
   }
   const verdict: Label = canBlock ? 'BLOCK' : score >= THRESHOLDS.review ? 'REVIEW' : 'CLEAR';
 
@@ -304,6 +304,10 @@ const CONTRADICTION = /^(birth year differs|nationality differs|listed as )/;
 // Marks a REVIEW that exists only because the query was a single word of a listed person's name.
 export const PARTIAL_NAME_REASON = 'only one word of the listed name was given: check the full name';
 
+// Marks a REVIEW where the full name matches a listed individual strongly, held back from BLOCK only because
+// no date of birth or nationality was given to confirm identity.
+export const NEEDS_IDENTIFIER_REASON = 'strong name match but no date of birth or nationality to confirm: review, do not block';
+
 function ruledOut(nearMisses: Candidate[]): { candidate: Candidate; reason: string } | null {
   for (const candidate of nearMisses) {
     const reason = candidate.reasons.find((r) => CONTRADICTION.test(r));
@@ -371,6 +375,11 @@ function summarize(label: Label, candidates: Candidate[], input: string, nearMis
     const codes = [...new Set(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime))];
     const regimeList = codes.length === 1 ? codes[0] : `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]}`;
     return `Possible match. ${input} is one word of a name on the ${regimeList} sanctions list${codes.length > 1 ? 's' : ''}, which is not enough to confirm or clear it. Provide the full name to check.`;
+  }
+  // A full name that matches a listed individual strongly, held back from a block only for want of a corroborating
+  // identifier: say the name matches and what is needed to confirm, rather than call it an uncertain similarity.
+  if (top.reasons.includes(NEEDS_IDENTIFIER_REASON)) {
+    return `Possible match. ${input} matches the listed name "${top.matched_name}" on ${lists}, but a sanctions block needs a date of birth or nationality to confirm it is the same person. Confirm before acting.`;
   }
   return `Possible match. ${input} is similar to "${top.matched_name}" on ${lists}, but the match is not certain (${top.reasons[0]}). Review against the official notice before acting.`;
 }
