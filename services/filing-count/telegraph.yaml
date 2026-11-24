@@ -71,8 +71,8 @@ intent_mapping:
         path: urls
 semantics:
   signal_mapping:
-    label_field: answer
-    reason_field: source
+    label_field: filing_count
+    reason_field: answer
     confidence_field: confidence
   supported_intents: [REGULATORY_FILING_MONITOR_GENERAL]
 input_schema:
