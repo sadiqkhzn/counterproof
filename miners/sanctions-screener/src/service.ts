@@ -1,5 +1,5 @@
 import { ScreeningIndex } from './index.ts';
-import { screen, type ScreeningResult } from './match.ts';
+import { screen, PARTIAL_NAME_REASON, type ScreeningResult } from './match.ts';
 import { readScreenRequest, type OptionalField } from './request.ts';
 import type { RegimeStatus } from './sources.ts';
 import { REGIMES, type ListEntry, type Regime } from './types.ts';
@@ -89,6 +89,8 @@ function perListLine(full: ScreenResponse, top: VerdictResponse['matches'][numbe
   const regimes = Object.keys(full.regimes) as Regime[];
   const hit = regimes.filter((r) => full.regimes[r] === 'match' || full.regimes[r] === 'possible');
   if (hit.length === 0 || !top) return '';
+  // A partial-name REVIEW has its own concise summary; defer to it rather than describe a name similarity.
+  if (full.label !== 'BLOCK' && full.candidates.some((c) => c.reasons.includes(PARTIAL_NAME_REASON))) return '';
   const lists = joinRewardLists(hit);
   if (full.label === 'BLOCK') {
     return `Listed. ${full.name} matches "${top.name}" on ${lists}. Block the transaction and check the official notice.`;

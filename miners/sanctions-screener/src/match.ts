@@ -1,3 +1,4 @@
+import { COMMON_SURNAMES } from './common-surnames.ts';
 import { ADDRESS_LIKE, detectInput } from './detect.ts';
 import type { ScreeningIndex, IndexedName } from './index.ts';
 import { countryName, resolveCountry } from './country.ts';
@@ -246,6 +247,13 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
   const tokensFor = (entry: ListEntry) => (query.subjectType || entry.subjectType === 'individual' ? asPerson : asEntity);
   if (asPerson.length === 0 && asEntity.length === 0) return { hits: [], nearMisses: [] };
   const idf = (t: string) => index.idf(t);
+  // One word that is a whole word of a listed person's name ("Laden") says too little to match but too much to clear:
+  // it goes to REVIEW so someone asks for the full name. Common surnames ("Smith") keep the usual threshold.
+  const partial =
+    asPerson.length === 1 && (!query.subjectType || query.subjectType === 'individual') && !COMMON_SURNAMES.has(asPerson[0]!)
+      ? asPerson[0]!
+      : null;
+  const isPartial = (match: IndexedName) => partial !== null && match.entry.subjectType === 'individual' && match.tokens.includes(partial);
 
   const positions = new Set([...index.candidates(asPerson), ...(asEntity === asPerson ? [] : index.candidates(asEntity))]);
   const bestPerEntry = new Map<string, { match: IndexedName; nameScore: number }>();
@@ -255,7 +263,7 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
     if (tokens.length === 0) continue;
     const blended = nameSimilarity(tokens, match.tokens, idf, match.entry.subjectType !== 'individual');
     const nameScore = givenAndSurname(tokens, match) ? Math.max(blended, THRESHOLDS.review) : blended;
-    if (nameScore < THRESHOLDS.nearMiss) continue;
+    if (nameScore < THRESHOLDS.nearMiss && !isPartial(match)) continue;
     const current = bestPerEntry.get(match.entry.key);
     const rank = (m: IndexedName, s: number) => s - (m.strength === 'weak' ? 0.05 : 0);
     if (!current || rank(match, nameScore) > rank(current.match, current.nameScore)) {
@@ -263,10 +271,14 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
     }
   }
 
-  const scored = [...bestPerEntry.values()].map(({ match, nameScore }) => ({
-    candidate: scoreName(match, nameScore, query),
-    extraTokens: Math.abs(match.tokens.length - tokensFor(match.entry).length),
-  }));
+  const scored = [...bestPerEntry.values()].map(({ match, nameScore }) => {
+    let candidate = scoreName(match, nameScore, query);
+    // A date of birth, nationality or type that contradicts the listing still clears it, as it does for full names.
+    if (candidate.verdict === 'CLEAR' && isPartial(match) && !candidate.reasons.some((r) => CONTRADICTION.test(r))) {
+      candidate = { ...candidate, verdict: 'REVIEW', reasons: [...candidate.reasons, PARTIAL_NAME_REASON] };
+    }
+    return { candidate, extraTokens: Math.abs(match.tokens.length - tokensFor(match.entry).length) };
+  });
   const strengthRank = { primary_name: 0, alias: 1, weak_alias: 2 } as Record<string, number>;
   const verdictRank = { BLOCK: 2, REVIEW: 1, CLEAR: 0 } as const;
   scored.sort(
@@ -288,6 +300,9 @@ function screenName(index: ScreeningIndex, query: Query, value: string): { hits:
 // A near miss whose name matches strongly but whose date of birth, nationality or type contradicts the input. A CLEAR
 // answer names it with the reason, as a reviewer would record a discounted hit, instead of saying nothing matched.
 const CONTRADICTION = /^(birth year differs|nationality differs|listed as )/;
+
+// Marks a REVIEW that exists only because the query was a single word of a listed person's name.
+export const PARTIAL_NAME_REASON = 'only one word of the listed name was given: check the full name';
 
 function ruledOut(nearMisses: Candidate[]): { candidate: Candidate; reason: string } | null {
   for (const candidate of nearMisses) {
@@ -348,6 +363,14 @@ function summarize(label: Label, candidates: Candidate[], input: string, nearMis
   const lists = joinLists(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime));
   if (label === 'BLOCK') {
     return `Listed. ${input} matches "${top.matched_name}" on ${lists}. Block the transaction and check the official notice.`;
+  }
+  // A single-word query reaches REVIEW through the partial-name rule: one word of a listed name says too little to
+  // confirm or clear. Say exactly that, concisely, rather than describe a name similarity it cannot stand behind.
+  // One word can touch several listings, so name the lists by regime code to keep the answer short.
+  if (candidates.some((c) => c.reasons.includes(PARTIAL_NAME_REASON))) {
+    const codes = [...new Set(candidates.filter((c) => c.verdict === top.verdict).map((c) => c.regime))];
+    const regimeList = codes.length === 1 ? codes[0] : `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]}`;
+    return `Possible match. ${input} is one word of a name on the ${regimeList} sanctions list${codes.length > 1 ? 's' : ''}, which is not enough to confirm or clear it. Provide the full name to check.`;
   }
   return `Possible match. ${input} is similar to "${top.matched_name}" on ${lists}, but the match is not certain (${top.reasons[0]}). Review against the official notice before acting.`;
 }
