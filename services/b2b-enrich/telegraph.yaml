@@ -1,0 +1,110 @@
+version: "1"
+kind: miner
+id: 731005
+slug: counterproof-b2b-enrich
+protocol: generic
+name: Counterproof B2B Identity Enrichment
+description: >
+  Enriches a business identity from open registries with no key: the registered legal name, LEI,
+  jurisdiction, entity status, legal form and headquarters from the GLEIF Global LEI Index, plus the
+  reported headcount from Wikidata. Accepts a legal name, a 20-character LEI, a stock ticker or a whole
+  question, and returns one factual summary naming its sources.
+base_url: https://counterproof-b2b.vercel.app
+auth:
+  type: none
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+docs:
+  website: https://counterproof-app.vercel.app
+  documentation: https://counterproof-b2b.vercel.app/telegraph.yaml
+endpoints:
+  - path: /enrich
+    external_path: /enrich
+    method: GET
+    description: >
+      Enrich a business identity. USE THIS for B2B_IDENTITY_ENRICHMENT questions like "Enrich the
+      business identity of Google LLC". Returns the registered legal name, LEI, jurisdiction, status,
+      legal form, headquarters and reported employee count.
+    intents: [B2B_IDENTITY_ENRICHMENT_GENERAL]
+    params:
+      query:
+        required:
+          - name: name
+            type: string
+            intents: ["*"]
+            description: "The company legal name, e.g. Google LLC."
+        optional:
+          - name: lei
+            type: string
+            intents: ["*"]
+            description: "A 20-character Legal Entity Identifier to read directly."
+          - name: ticker
+            type: string
+            intents: ["*"]
+            description: "A stock ticker to resolve to a company, e.g. MSFT."
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full natural-language question; the company name or LEI is read from it."
+intent_mapping:
+  B2B_IDENTITY_ENRICHMENT_GENERAL:
+    endpoint: /enrich
+    input:
+      name:
+        from: name
+        how: The company legal name from the question.
+      lei:
+        from: lei
+        how: A 20-character LEI if the question gives one.
+      question:
+        from: question
+        how: The full question verbatim, as a fallback for the company name.
+    output:
+      summary:
+        path: summary
+        how: "One factual sentence: legal name, LEI, jurisdiction, status, headquarters and reported headcount, with the sources named."
+      legal_name:
+        path: legal_name
+      lei:
+        path: lei
+      jurisdiction:
+        path: jurisdiction
+      status:
+        path: status
+      legal_form:
+        path: legal_form
+      headquarters:
+        path: headquarters
+      employee_count:
+        path: employee_count
+      confidence:
+        path: confidence
+      source:
+        path: source
+semantics:
+  signal_mapping:
+    label_field: summary
+    reason_field: source
+    confidence_field: confidence
+  supported_intents: [B2B_IDENTITY_ENRICHMENT_GENERAL]
+input_schema:
+  type: object
+  properties:
+    name: { type: string, maxLength: 160 }
+    lei: { type: string, maxLength: 20 }
+    ticker: { type: string, maxLength: 12 }
+    question: { type: string, maxLength: 400 }
+output_schema:
+  type: object
+  properties:
+    summary: { type: string }
+    legal_name: { type: string }
+    lei: { type: string }
+    jurisdiction: { type: string }
+    status: { type: string }
+    legal_form: { type: string }
+    headquarters: { type: string }
+    employee_count: { type: number, description: "Reported headcount (Wikidata P1128, latest value)" }
+    employee_count_asof: { type: string }
+    confidence: { type: number }
+    source: { type: string }
