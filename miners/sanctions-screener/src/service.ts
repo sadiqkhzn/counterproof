@@ -3,6 +3,7 @@ import { screen, PARTIAL_NAME_REASON, NEEDS_IDENTIFIER_REASON, type ScreeningRes
 import { readScreenRequest, type OptionalField } from './request.ts';
 import type { RegimeStatus } from './sources.ts';
 import { REGIMES, type ListEntry, type Regime } from './types.ts';
+import { OFAC_DCA_ENTRIES } from './ofac-dca.ts';
 
 export type ListProvenance = {
   regime: Regime;
@@ -148,7 +149,9 @@ export class ScreeningService {
   readonly loadedAt: string;
 
   constructor(entries: ListEntry[], statuses: RegimeStatus[], loadedAt: Date = new Date()) {
-    this.index = new ScreeningIndex(entries);
+    // Fold in OFAC's published digital-currency (crypto) addresses as CRYPTO-identifier entries, so a sanctioned
+    // wallet is screened through the existing identifier path instead of falsely returning CLEAR.
+    this.index = new ScreeningIndex([...entries, ...OFAC_DCA_ENTRIES]);
     this.lists = REGIMES.flatMap((regime) => statuses.filter((s) => s.regime === regime).map(provenance));
     this.loadedAt = loadedAt.toISOString();
   }
