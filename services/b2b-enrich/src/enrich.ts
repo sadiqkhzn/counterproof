@@ -118,33 +118,53 @@ function jurisCountry(j: unknown): string | null {
   return typeof j === 'string' && j ? (j.split('-')[0] ?? '').toUpperCase() || null : null;
 }
 
+// Every name a GLEIF entity is known by: the registered legal name plus any other or transliterated
+// names. For a company registered under a non-Latin legal name (e.g. a Chinese entity whose legalName
+// is "杭州海康威视数字技术股份有限公司"), the English name the query uses lives in otherNames as an
+// ALTERNATIVE_LANGUAGE_LEGAL_NAME, so matching only legalName would never resolve it.
+function entityNames(e: Record<string, any> | undefined): string[] {
+  if (!e) return [];
+  const out: string[] = [];
+  const ln = e?.legalName?.name;
+  if (typeof ln === 'string' && ln) out.push(ln);
+  for (const arr of [e?.otherNames, e?.transliteratedOtherNames]) {
+    if (Array.isArray(arr)) for (const n of arr) { const v = n?.name; if (typeof v === 'string' && v) out.push(v); }
+  }
+  return out;
+}
+
 // Score a GLEIF candidate against the query name(s) and, when known, the company's country.
 // A name that merely contains the query but adds its own significant words (CITIGROUP CONGO for
 // "Citigroup") is a different entity and is penalised; a jurisdiction in the wrong country is demoted
 // hard. This is what stops the first fuzzy hit from being returned as the registered identity.
 function scoreGleif(attrs: Record<string, any>, targets: string[], country: string | null): number {
   const e = attrs?.entity ?? {};
-  const name: string = e?.legalName?.name ?? '';
-  if (!name) return -1;
-  const nn = normName(name);
-  const cTok = sigTokens(name);
-  const cSet = new Set(cTok);
+  const names = entityNames(e);
+  if (names.length === 0) return -1;
   let best = 0;
-  for (const t of targets) {
-    const tn = normName(t);
-    if (!tn) continue;
-    const tTok = sigTokens(t);
-    let s: number;
-    if (nn === tn) s = 1;
-    else if (tTok.length === 0) s = 0;
-    else {
-      let hit = 0;
-      for (const w of tTok) if (cSet.has(w)) hit++;
-      const coverage = hit / tTok.length; // how much of the query the candidate contains
-      const extra = cTok.filter((w) => !tTok.includes(w)).length; // candidate's surplus words = other entity
-      s = coverage - 0.5 * extra;
+  // Match the query against every name the entity carries (legal, other and transliterated) and keep
+  // the strongest, so an English query resolves a company whose legalName is in another script via its
+  // alternative-language name, while the extra-words penalty still rejects a different same-root entity.
+  for (const name of names) {
+    const nn = normName(name);
+    const cTok = sigTokens(name);
+    const cSet = new Set(cTok);
+    for (const t of targets) {
+      const tn = normName(t);
+      if (!tn) continue;
+      const tTok = sigTokens(t);
+      let s: number;
+      if (nn === tn) s = 1;
+      else if (tTok.length === 0) s = 0;
+      else {
+        let hit = 0;
+        for (const w of tTok) if (cSet.has(w)) hit++;
+        const coverage = hit / tTok.length; // how much of the query the candidate contains
+        const extra = cTok.filter((w) => !tTok.includes(w)).length; // candidate's surplus words = other entity
+        s = coverage - 0.5 * extra;
+      }
+      if (s > best) best = s;
     }
-    if (s > best) best = s;
   }
   const cc = jurisCountry(e?.jurisdiction);
   if (country) {
@@ -275,10 +295,24 @@ export class Enricher {
   // filter is a partial, arbitrarily ordered match, so we take many and rank them ourselves rather
   // than trusting the first row.
   private async gleifCandidates(name: string): Promise<Record<string, any>[]> {
-    const d = (await this.fetchJson(
+    // Two passes: the legalName filter (exact register name) and a fulltext filter, which also searches
+    // other and transliterated names. The fulltext pass is what surfaces a company registered under a
+    // non-Latin legal name from its English alternative-language name; scoreGleif then ranks the pool.
+    const urls = [
       `${GLEIF}?filter[entity.legalName]=${encodeURIComponent(name)}&page[size]=15`,
-    )) as { data?: { attributes?: any }[] };
-    return (d?.data ?? []).map((r) => r?.attributes).filter(Boolean) as Record<string, any>[];
+      `${GLEIF}?filter[fulltext]=${encodeURIComponent(name)}&page[size]=15`,
+    ];
+    const out: Record<string, any>[] = [];
+    const seen = new Set<string>();
+    for (const url of urls) {
+      const d = (await this.fetchJson(url).catch(() => null)) as { data?: { attributes?: any }[] } | null;
+      for (const r of d?.data ?? []) {
+        const a = r?.attributes;
+        const lei = a?.lei;
+        if (a && typeof lei === 'string' && !seen.has(lei)) { seen.add(lei); out.push(a); }
+      }
+    }
+    return out;
   }
 
   async enrich(raw: Record<string, unknown>): Promise<Enrichment> {
@@ -414,7 +448,11 @@ export class Enricher {
     // charity). Ticker lookups are exempt, since a company name need not contain its ticker.
     const subjectIsTicker = !direct && !question && Boolean(ticker);
     if (subject && !subjectIsTicker && matchKind !== 'lei' && !wdMatched) {
-      const cov = Math.max(nameCoverage(subject, legal_name ?? ''), nameCoverage(subject, company ?? ''));
+      // Measure coverage against every name the register entry carries, not just its legal name, so a
+      // company matched through its English alternative-language name (its legalName being non-Latin)
+      // is not rejected for a zero word-overlap against a script the query was never written in.
+      const candidateNames = [legal_name ?? '', company ?? '', ...entityNames(ent)];
+      const cov = Math.max(...candidateNames.map((n) => nameCoverage(subject, n)));
       if (cov < 0.6) {
         return notFound(subject, 'no registered entity whose legal name matches the query');
       }
