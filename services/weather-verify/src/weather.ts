@@ -43,6 +43,17 @@ function cleanLocation(value: unknown): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, 120);
 }
 
+// Reduce a weather-station label to a geocodable place. Verify probes pass the location as a station name such
+// as "BOISE AIR TERMINAL (KBOI, GHCN USW00024131)" — the raw string geocodes to nothing, so we drop the
+// parenthetical identifiers (ICAO/GHCN/WBAN) and the airport/station words to recover the city ("Boise").
+export function placeFromLabel(raw: string): string {
+  let s = raw.replace(/\([^)]*\)/g, ' ');                 // drop "(KBOI, GHCN USW00024131)"
+  s = s.replace(/\b(?:USW|USC|USR|GHCN|WBAN|ICAO|IATA)[-:]?\s*[A-Z0-9]{4,}\b/gi, ' '); // stray station codes
+  s = s.split(/[,/–-]/)[0] ?? s;                          // keep the part before a comma/slash/dash
+  s = s.replace(/\b(?:international|intl\.?|regional|municipal|metropolitan|airport|air\s*terminal|terminal|air\s*force\s*base|afb|naval\s*air\s*station|nas|army\s*airfield|aaf|airfield|airbase|field|weather\s*(?:service|station|forecast\s*office)|station|wso|wsfo|co\s*op|coop|ap)\b/gi, ' ');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 // Accepts YYYY-MM-DD (also tolerates ISO datetimes); the date must be in the past.
 export function parseDate(value: unknown, now: Date): string {
   const s = typeof value === 'string' ? value.trim() : '';
@@ -87,7 +98,20 @@ export class WeatherVerifier {
     const location = cleanLocation(raw.location ?? raw.place ?? raw.city ?? raw.query ?? raw.q);
     if (!location) throw new WeatherInputError('MISSING_LOCATION', 'give a location (city or place name)');
     const date = parseDate(raw.date ?? raw.day, this.now());
-    const geo = await this.geocode(location);
+    // Try the location as given first (normal cities), then a station-label-normalised form so a probe that
+    // passes "BOISE AIR TERMINAL (KBOI, GHCN USW00024131)" still resolves to Boise instead of scoring zero.
+    const label = placeFromLabel(location);
+    const toks = label.split(' ').filter(Boolean);
+    const candidates = [...new Set(
+      [location, label, toks.slice(0, 2).join(' '), toks[0] ?? '']
+        .map((c) => c.trim()).filter(Boolean),
+    )];
+    let geo: { name: string; lat: number; lon: number } | null = null;
+    let lastErr: unknown = null;
+    for (const c of candidates) {
+      try { geo = await this.geocode(c); break; } catch (e) { lastErr = e; }
+    }
+    if (!geo) throw lastErr instanceof Error ? lastErr : new WeatherInputError('UNKNOWN_PLACE', `could not find a place called "${location}"`);
     const a = (await this.fetchJson(
       `${ARCHIVE}?latitude=${geo.lat}&longitude=${geo.lon}&start_date=${date}&end_date=${date}` +
       `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code&timezone=auto`,
