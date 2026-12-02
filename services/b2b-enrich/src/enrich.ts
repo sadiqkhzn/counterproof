@@ -6,6 +6,7 @@
 // an answer is only reported when a confident company match is found.
 
 import { SecResolver } from './sec.ts';
+import { AsicResolver, type AsicCompany } from './asic.ts';
 
 export type FetchJson = (url: string) => Promise<unknown>;
 
@@ -22,6 +23,8 @@ export type Enrichment = {
   company: string | null;
   legal_name: string | null;
   lei: string | null;
+  acn: string | null;   // Australian Company Number (ASIC register)
+  abn: string | null;   // Australian Business Number
   domain: string | null;
   industry: string | null;
   headquarters: string | null;
@@ -185,7 +188,7 @@ function alpha2FromCountryItem(ent: WdEntity | undefined): string | null {
 function notFound(query: string, reason: string): Enrichment {
   const msg = `No registered company was resolved for "${query}". ${reason}.`;
   return {
-    query, company: null, legal_name: null, lei: null, domain: null, industry: null, headquarters: null,
+    query, company: null, legal_name: null, lei: null, acn: null, abn: null, domain: null, industry: null, headquarters: null,
     jurisdiction: null, status: null, legal_form: null, employee_count: null, employee_count_asof: null,
     found: false, confidence: 0.4, source: reason, summary: msg, answer: msg,
   };
@@ -206,9 +209,11 @@ type WdEntity = { labels?: Record<string, { value: string }>; claims?: Record<st
 export class Enricher {
   private readonly fetchJson: FetchJson;
   private readonly sec: SecResolver;
-  constructor(fetchJson: FetchJson = defaultFetchJson, sec: SecResolver = new SecResolver()) {
+  private readonly asic: AsicResolver;
+  constructor(fetchJson: FetchJson = defaultFetchJson, sec: SecResolver = new SecResolver(), asic?: AsicResolver) {
     this.fetchJson = fetchJson;
     this.sec = sec;
+    this.asic = asic ?? new AsicResolver(fetchJson);
   }
 
   // Resolve a name to the real company item: search, then pick the candidate that actually looks like
@@ -417,12 +422,29 @@ export class Enricher {
       }
     } catch { /* registry lookup is best-effort */ }
 
+    // Australian register fallback: GLEIF and the knowledge graph miss most AU companies (a small ASX
+    // explorer rarely has an LEI or a Wikidata item). When neither resolved a registered identity, consult
+    // the authoritative ASIC register — a strict exact-name match, so a wrong-country namesake is never
+    // substituted (what Gold Rush flagged: 0/6 Australian mine holders resolved).
+    let asic: AsicCompany | null = null;
+    if (!attrs && !wdMatched && subject && !looksIndividual(subject)) {
+      asic = await this.asic.lookup(subject).catch(() => null);
+    }
+
     const ent = attrs?.entity ?? {};
-    const legal_name: string | null = ent?.legalName?.name ?? wdLegalName ?? null;
+    let legal_name: string | null = ent?.legalName?.name ?? wdLegalName ?? null;
     const lei: string | null = attrs?.lei ?? (leiHit || null);
-    const jurisdiction: string | null = ent?.jurisdiction ?? null;
-    const status: string | null = ent?.status ?? null;
+    let jurisdiction: string | null = ent?.jurisdiction ?? null;
+    let status: string | null = ent?.status ?? null;
     const legal_form: string | null = ent?.legalForm?.id ?? null;
+    let acn: string | null = null, abn: string | null = null, asicMatched = false;
+    if (asic && !legal_name) {
+      asicMatched = true;
+      legal_name = asic.legal_name;
+      jurisdiction = jurisdiction ?? asic.jurisdiction;
+      status = status ?? asic.status;
+      acn = asic.acn; abn = asic.abn;
+    }
     if (!headquarters) {
       const city = ent?.headquartersAddress?.city, country = ent?.headquartersAddress?.country;
       headquarters = city ? [city, country].filter(Boolean).join(', ') : country ?? null;
@@ -447,7 +469,8 @@ export class Enricher {
     // rejected instead of returned as a weak guess (this is what let a surname match an unrelated
     // charity). Ticker lookups are exempt, since a company name need not contain its ticker.
     const subjectIsTicker = !direct && !question && Boolean(ticker);
-    if (subject && !subjectIsTicker && matchKind !== 'lei' && !wdMatched) {
+    // An ASIC hit is an exact register match by construction, so it is trusted like an LEI/graph resolution.
+    if (subject && !subjectIsTicker && matchKind !== 'lei' && !wdMatched && !asicMatched) {
       // Measure coverage against every name the register entry carries, not just its legal name, so a
       // company matched through its English alternative-language name (its legalName being non-Latin)
       // is not rejected for a zero word-overlap against a script the query was never written in.
@@ -458,21 +481,22 @@ export class Enricher {
       }
     }
 
-    const found = wdMatched || Boolean(sec) || Boolean(legal_name || lei);
+    const found = wdMatched || Boolean(sec) || asicMatched || Boolean(legal_name || lei);
     // 0.95 an authoritative read (exact LEI, or an SEC filer corroborated by graph/register);
-    // 0.9 graph and register agree; 0.8 a single source.
-    const confidence = matchKind === 'lei' ? 0.95 : sec && (attrs || wdMatched) ? 0.95 : wdMatched && attrs ? 0.9 : found ? 0.8 : 0.4;
+    // 0.9 graph and register agree, or an exact ASIC register match; 0.8 a single source.
+    const confidence = matchKind === 'lei' ? 0.95 : sec && (attrs || wdMatched) ? 0.95 : (wdMatched && attrs) || asicMatched ? 0.9 : found ? 0.8 : 0.4;
 
     const source =
       [
-        legal_name || lei ? 'the Global LEI Index for the registered legal identity' : null,
+        attrs?.lei || (lei && matchKind === 'lei') ? 'the Global LEI Index for the registered legal identity' : null,
+        asicMatched ? `the ASIC Australian company register for the registered identity (ACN${acn ? ' ' + acn : ''})` : null,
         wdMatched ? 'the open knowledge graph for the company profile and reported headcount' : null,
         sec ? 'SEC EDGAR for the industry classification and headquarters of US-filing companies' : null,
       ].filter(Boolean).join('; ') || 'the open knowledge graph and the Global LEI Index';
 
-    const summary = buildSummary({ company, legal_name, lei, domain, industry, headquarters, jurisdiction, status, employee_count, employee_count_asof, query, found });
+    const summary = buildSummary({ company, legal_name, lei, acn, abn, domain, industry, headquarters, jurisdiction, status, employee_count, employee_count_asof, query, found });
     return {
-      query, company, legal_name, lei, domain, industry, headquarters, jurisdiction, status, legal_form,
+      query, company, legal_name, lei, acn, abn, domain, industry, headquarters, jurisdiction, status, legal_form,
       employee_count, employee_count_asof, found, confidence,
       source,
       summary, answer: summary,
@@ -495,7 +519,7 @@ export class Enricher {
 }
 
 function buildSummary(f: {
-  company: string | null; legal_name: string | null; lei: string | null; domain: string | null;
+  company: string | null; legal_name: string | null; lei: string | null; acn: string | null; abn: string | null; domain: string | null;
   industry: string | null; headquarters: string | null; jurisdiction: string | null; status: string | null;
   employee_count: number | null; employee_count_asof: string | null; query: string; found: boolean;
 }): string {
@@ -516,6 +540,8 @@ function buildSummary(f: {
   }
   const regInner = [
     f.lei ? `LEI ${f.lei}` : null,
+    f.acn ? `ACN ${f.acn}` : null,
+    f.abn ? `ABN ${f.abn}` : null,
     f.jurisdiction ? `jurisdiction ${f.jurisdiction}` : null,
     f.status ? `status ${f.status}` : null,
   ].filter(Boolean);
